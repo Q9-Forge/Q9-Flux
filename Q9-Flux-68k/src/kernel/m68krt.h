@@ -48,6 +48,7 @@
 #include "../devices/i82786/q9_i82786.h"               /* Intel A82786 Graphics Coprocessor       */
 #include "../devices/ym2151/q9_ym2151.h"               /* Yamaha YM2151 FM-Soundchip              */
 #include "../devices/vs1053/q9_vs1053.h"               /* VLSI VS1053b MP3/WAV-Decoder            */
+#include "../devices/lmc1992/q9_lmc1992.h"             /* Klangregler (LMC1992-Art)               */
 #include "../devices/clut/clut.h"                      /* 5.29-Nachtrag: q9_clut_t                 */
 
 #define Q9_M68KRT_OK        0
@@ -197,6 +198,14 @@ void q9_m68krt_attach_ym2151(q9_ym2151_t *opm);
 // Call:     q9_m68krt_attach_vs1053(&vs);
 //════════════════════════════════════════════════════════════════════════════════════════════════
 void q9_m68krt_attach_vs1053(q9_vs1053_t *vs);
+
+//════════════════════════════════════════════════════════════════════════════════════════════════
+// Function: q9_m68krt_attach_lmc1992
+// Desc.:    Haengt den Klangregler (q9_lmc1992.h) ein: Fenster Q9_LMC1992_BASE ($FFFF6000, ein
+//           Slot), kein IRQ.
+// Call:     q9_m68krt_attach_lmc1992(&tone);
+//════════════════════════════════════════════════════════════════════════════════════════════════
+void q9_m68krt_attach_lmc1992(q9_lmc1992_t *tone);
 
 //════════════════════════════════════════════════════════════════════════════════════════════════
 // Function: q9_m68krt_attach_clut

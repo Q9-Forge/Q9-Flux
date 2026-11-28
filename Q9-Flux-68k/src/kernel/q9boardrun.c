@@ -44,7 +44,8 @@
 //         │      │ stumm); IRQ je Runde = hoechstes anstehendes Level statt "letzter        │
 //         │      │ Aufruf gewinnt" (i82786/YM2151 liegen unter dem Timer, s. Hauptschleife) │
 // 26-11-28│ 2.20 │ VS1053b-Decoder ($FFFF5000, IRQ 1); Host-Mischer (mixer.h) fuer alle       │ Ada
-//         │      │ Klangquellen, je Runde vor den Geraete-Polls                               │
+//         │      │ Klangquellen, je Runde vor den Geraete-Polls; Klangregler LMC1992 an      │
+//         │      │ $FFFF6000 als Nachbearbeiter und Quellenwahl des Mischers                  │
 //═════════╧══════╧════════════════════════════════════════════════════════════════════════╧══════
 #include "q9boardrun.h"
 #include "q9board.h"
@@ -1740,6 +1741,7 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
     static q9_audioout_t audio;                         /* Host-Tonausgabe                         */
     static q9_mixer_t    mixer;                         /* Host-Mischer: YM2151 + VS1053b          */
     static q9_vs1053_t   vsd;                           /* VLSI VS1053b MP3/WAV-Decoder            */
+    static q9_lmc1992_t  tone;                          /* Klangregler (LMC1992-Art)               */
     static q9_clut_t  clut;                             /* 5.29-Nachtrag: CLUT-Geraet               */
     static q9_videobridge_t videobridge;                /* 5.27: Host-Video-Bridge                  */
     static q9_cf_t    cf_extra[Q9_CFG_MAX_CF];
@@ -1913,6 +1915,8 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
         q9_vs1053_init(&vsd);
         q9_mixer_add(&mixer, q9_vs1053_render, &vsd);
         q9_m68krt_attach_vs1053(&vsd);                  /* VS1053b Fenster $FFFF5000, IRQ 1       */
+        q9_lmc1992_init(&tone, &mixer);                 /* Quellen 0 = YM2151, 1 = VS1053b        */
+        q9_m68krt_attach_lmc1992(&tone);                /* Klangregler Fenster $FFFF6000          */
     }
 
     /* 5.18-Fortsetzung: NACH allen attach_*-Aufrufen, VOR dem ersten CPU-Zyklus -- prueft die

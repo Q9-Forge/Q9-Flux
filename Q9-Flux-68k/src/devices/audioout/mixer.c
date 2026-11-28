@@ -1,5 +1,5 @@
 //════════════════════════════════════════════════════════════════════════════════════════════════
-// File:   mixer.c                                                                        Ver. 0.10
+// File:   mixer.c                                                                        Ver. 0.20
 // Owner:  AF
 // Desc.:  Host-Mischer, s. mixer.h.
 //
@@ -8,6 +8,7 @@
 // Date    │ Ver. │ Description                                                            │ By
 //─────────┼──────┼────────────────────────────────────────────────────────────────────────┼──────
 // 26-11-28│ 0.10 │ Initiale Version (Zeitsteuerung aus q9_ym2151.c 0.10 herausgeloest)    │ Ada
+// 26-11-28│ 0.20 │ Quellenwahl (src_mask) und Nachbearbeiter fuer den Klangregler          │ Ada
 //═════════╧══════╧════════════════════════════════════════════════════════════════════════╧══════
 #include "mixer.h"
 #include <string.h>
@@ -17,7 +18,19 @@
 void q9_mixer_init(q9_mixer_t *m, q9_audioout_t *out)
 {
     memset(m, 0, sizeof(*m));
-    m->out = out;
+    m->out      = out;
+    m->src_mask = 0xFFu;
+}
+
+void q9_mixer_set_mask(q9_mixer_t *m, uint8_t mask)
+{
+    m->src_mask = mask;
+}
+
+void q9_mixer_set_post(q9_mixer_t *m, q9_mix_post_fn fn, void *state)
+{
+    m->post       = fn;
+    m->post_state = state;
 }
 
 int q9_mixer_add(q9_mixer_t *m, q9_mix_render_fn fn, void *state)
@@ -80,17 +93,21 @@ void q9_mixer_poll(q9_mixer_t *m, uint32_t now_ms)
         int      s;
         memset(sum, 0, (size_t)n * 4u);
         for (s = 0; s < m->n; s++) {
-            m->src[s].fn(m->src[s].state, part, n, Q9_AUDIOOUT_RATE);
+            m->src[s].fn(m->src[s].state, part, n, Q9_AUDIOOUT_RATE);   /* laeuft immer */
+            if (!((m->src_mask >> s) & 1u))
+                continue;
             for (i = 0; i < n * 2u; i++) {
                 int32_t v = (int32_t)sum[i] + part[i];
                 sum[i] = (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
             }
         }
+        if (m->post)
+            m->post(m->post_state, sum, n, Q9_AUDIOOUT_RATE);
         if (audible)
             (void)q9_audioout_write(m->out, sum, n);   /* voll: verwerfen, Wirtsuhr driftet */
         frames -= n;
     }
 }
 //────────────────────────────────────────────────────────────────────────────────────────────────
-// EOF mixer.c                                                                            Ver. 0.10
+// EOF mixer.c                                                                            Ver. 0.20
 //────────────────────────────────────────────────────────────────────────────────────────────────

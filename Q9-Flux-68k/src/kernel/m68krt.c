@@ -2007,6 +2007,32 @@ void q9_m68krt_attach_vs1053(q9_vs1053_t *vs)
     }
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_m68krt_attach_lmc1992
+// Description: Register the tone control (LMC1992 style) at Q9_LMC1992_BASE (0xFFFF6000, one
+//              I/O slot); no IRQ.
+// Parameter:   q9_lmc1992_t *tone                      initialized tone control adapter state
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_m68krt_attach_lmc1992(q9_lmc1992_t *tone)
+{
+    if (tone) {
+        q9_device_t d;
+        memset(&d, 0, sizeof(d));
+        d.type       = "lmc1992";
+        d.name       = "mix0";
+        d.base       = Q9_LMC1992_BASE;
+        d.size       = Q9_LMC1992_SIZE;
+        d.irq_level  = 0;
+        d.irq_vector = -1;
+        d.level_held = 0;
+        d.use_table  = 1;
+        d.vt         = &q9_devtype_lmc1992;
+        d.state      = tone;
+        q9_devreg_add(d);
+    }
+}
+
 //────────────────────────────────────────────────────────────────────────────────────────────────
 // Function: q9_m68krt_attach_clut
 // Desc.:    5.29-Nachtrag: CLUT-Geraet in die Registry eintragen -- kein IRQ.

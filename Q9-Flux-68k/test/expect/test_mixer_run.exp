@@ -1,0 +1,92 @@
+#!/usr/bin/expect -f
+# Boot-Test fuer den Klangregler-Treiber lmc1992 (Q9-Port SCF/lmc1992.a, Deskriptor mix) und
+# das Kommando mixer (SCF/mixer.a): Anzeige nach dem Reset, Einstellen und Anzeigen, Begrenzung
+# zu grosser Werte, Quellenwahl, falscher Aufruf.
+#
+# VORAUSSETZUNG auf dem Image (Module jeweils mit `os9 attr -e`):
+#   /dd/CMDS/BOOTOBJS/lmc1992, /dd/CMDS/BOOTOBJS/mix, /dd/CMDS/mixer
+#
+# Aufruf: test/expect/test_mixer_run.exp [<image> [<rom>]]
+
+set script_dir [file dirname [file normalize [info script]]]
+cd [file normalize "$script_dir/../.."]
+
+set timeout 90
+set send_slow {1 .003}
+file mkdir test/expect/results
+log_file -noappend test/expect/results/test_mixer_run_result.txt
+
+set image [lindex $argv 0]
+if {$image eq ""} { set image /Volumes/SSD1TB/projects/Q9-Forge/Q9-Images/cf_images/OS9SYS_Ada.hda }
+set rom [lindex $argv 1]
+if {$rom eq ""} { set rom /Volumes/SSD1TB/projects/MWOS/OS9/68030/PORTS/Q9/CMDS/BOOTOBJS/ROMBUG/romimage.dev.running.BIN }
+
+proc login {} {
+    set timeout 60
+    expect "devices online"
+    set timeout 20
+    set logged_in 0
+    for {set i 0} {$i < 10 && !$logged_in} {incr i} {
+        expect {
+            "User name?:" { sleep 2; send -s "super\r"; exp_continue }
+            -re {Password[^\r\n]*:} { sleep 2; send -s "Al35uUbC\r"; exp_continue }
+            -re {[#$] ?$} { set logged_in 1 }
+            timeout { send "\r" }
+        }
+    }
+    if {!$logged_in} { send_log "\n<<<LOGIN FEHLGESCHLAGEN>>>\n"; exit 1 }
+}
+
+proc shell {cmd} {
+    sleep 1
+    send -s "$cmd\r"
+    expect -re {[#$] ?$}
+}
+
+set pass 1
+proc check {cmd want} {
+    global pass
+    send_log "\n=== $cmd ===\n"
+    sleep 1
+    send -s "$cmd\r"
+    set timeout 10
+    expect {
+        "$want" { }
+        -re {mixer: [^\r\n]*\r} { send_log "\n<<<FALSCHE ANZEIGE, erwartet: $want>>>\n"; set pass 0 }
+        timeout { send_log "\n<<<TIMEOUT, erwartet: $want>>>\n"; set pass 0 }
+    }
+    expect -re {[#$] ?$}
+}
+
+spawn ./build/macos/q9.exe --rom $rom --cf $image
+login
+
+shell "load /dd/CMDS/BOOTOBJS/lmc1992"
+shell "load /dd/CMDS/BOOTOBJS/mix"
+
+check "/dd/CMDS/mixer" "mixer: vol 0 dB, left 0 dB, right 0 dB, bass 0 dB, treble 0 dB, src ym+mp3+gus"
+check "/dd/CMDS/mixer vol=-10 bass=+4 treble=-2 src=ym+mp3" "mixer: vol -10 dB, left 0 dB, right 0 dB, bass +4 dB, treble -2 dB, src ym+mp3"
+check "/dd/CMDS/mixer left=-6 right=-40" "mixer: vol -10 dB, left -6 dB, right -40 dB, bass +4 dB, treble -2 dB, src ym+mp3"
+check "/dd/CMDS/mixer vol=-200 bass=99 treble=-99 src=none" "mixer: vol -80 dB, left -6 dB, right -40 dB, bass +12 dB, treble -12 dB, src none"
+check "/dd/CMDS/mixer vol=0 left=0 right=0 bass=0 treble=0 src=all" "mixer: vol 0 dB, left 0 dB, right 0 dB, bass 0 dB, treble 0 dB, src ym+mp3+gus"
+
+send_log "\n=== falscher Aufruf ===\n"
+sleep 1
+send -s "/dd/CMDS/mixer loud=1\r"
+set timeout 10
+expect {
+    "Aufruf: mixer" { }
+    timeout { send_log "\n<<<KEINE AUFRUFHILFE>>>\n"; set pass 0 }
+}
+expect -re {[#$] ?$}
+
+send_log "\n<<<HOST-ESCAPE, EMULATOR BEENDEN>>>\n"
+send "\x1d"
+expect eof
+
+if {$pass} {
+    send_log "\n<<<TEST PASS>>>\n"
+    exit 0
+}
+send_log "\n<<<TEST FAIL>>>\n"
+exit 1
