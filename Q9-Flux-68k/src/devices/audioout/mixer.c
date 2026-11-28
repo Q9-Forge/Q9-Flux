@@ -1,0 +1,96 @@
+//════════════════════════════════════════════════════════════════════════════════════════════════
+// File:   mixer.c                                                                        Ver. 0.10
+// Owner:  AF
+// Desc.:  Host-Mischer, s. mixer.h.
+//
+// Edition History
+//─────────┬──────┬────────────────────────────────────────────────────────────────────────┬──────
+// Date    │ Ver. │ Description                                                            │ By
+//─────────┼──────┼────────────────────────────────────────────────────────────────────────┼──────
+// 26-11-28│ 0.10 │ Initiale Version (Zeitsteuerung aus q9_ym2151.c 0.10 herausgeloest)    │ Ada
+//═════════╧══════╧════════════════════════════════════════════════════════════════════════╧══════
+#include "mixer.h"
+#include <string.h>
+
+#define CHUNK_FRAMES 256u
+
+void q9_mixer_init(q9_mixer_t *m, q9_audioout_t *out)
+{
+    memset(m, 0, sizeof(*m));
+    m->out = out;
+}
+
+int q9_mixer_add(q9_mixer_t *m, q9_mix_render_fn fn, void *state)
+{
+    if (m->n >= Q9_MIXER_MAX_SRC || !fn)
+        return -1;
+    m->src[m->n].fn    = fn;
+    m->src[m->n].state = state;
+    m->n++;
+    return 0;
+}
+
+//────────────────────────────────────────────────────────────────────────────────────────────────
+// Stille vor dem Ton, damit der Wirt etwas mehr abholen kann, als je Runde kommt (am Anfang und
+// nach einem Leerlaufen erneut).
+//────────────────────────────────────────────────────────────────────────────────────────────────
+static void keep_cushion(q9_audioout_t *out)
+{
+    static const int16_t zero[CHUNK_FRAMES * 2u];
+    uint32_t want = Q9_AUDIOOUT_RATE / 1000u * Q9_MIXER_CUSHION_MS;
+
+    if (q9_audioout_queued(out) >= Q9_AUDIOOUT_RATE / 1000u * 5u)
+        return;
+    while (want > 0) {
+        uint32_t n = want < CHUNK_FRAMES ? want : CHUNK_FRAMES;
+        if (q9_audioout_write(out, zero, n) == 0)
+            break;
+        want -= n;
+    }
+}
+
+void q9_mixer_poll(q9_mixer_t *m, uint32_t now_ms)
+{
+    int16_t  sum[CHUNK_FRAMES * 2u];
+    int16_t  part[CHUNK_FRAMES * 2u];
+    uint32_t elapsed;
+    uint32_t frames;
+    int      audible;
+
+    if (!m->started) {
+        m->started = 1;
+        m->last_ms = now_ms;
+        return;
+    }
+    elapsed = now_ms - m->last_ms;
+    if (elapsed == 0)
+        return;
+    m->last_ms = now_ms;
+    if (elapsed > Q9_MIXER_MAX_CATCHUP_MS)
+        elapsed = Q9_MIXER_MAX_CATCHUP_MS;
+
+    frames  = (elapsed * Q9_AUDIOOUT_RATE + m->frac) / 1000u;
+    m->frac = (elapsed * Q9_AUDIOOUT_RATE + m->frac) % 1000u;
+    audible = m->out && m->out->open;
+    if (audible)
+        keep_cushion(m->out);
+    while (frames > 0) {
+        uint32_t n = frames < CHUNK_FRAMES ? frames : CHUNK_FRAMES;
+        uint32_t i;
+        int      s;
+        memset(sum, 0, (size_t)n * 4u);
+        for (s = 0; s < m->n; s++) {
+            m->src[s].fn(m->src[s].state, part, n, Q9_AUDIOOUT_RATE);
+            for (i = 0; i < n * 2u; i++) {
+                int32_t v = (int32_t)sum[i] + part[i];
+                sum[i] = (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
+            }
+        }
+        if (audible)
+            (void)q9_audioout_write(m->out, sum, n);   /* voll: verwerfen, Wirtsuhr driftet */
+        frames -= n;
+    }
+}
+//────────────────────────────────────────────────────────────────────────────────────────────────
+// EOF mixer.c                                                                            Ver. 0.10
+//────────────────────────────────────────────────────────────────────────────────────────────────

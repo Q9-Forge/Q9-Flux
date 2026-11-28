@@ -1,5 +1,5 @@
 //════════════════════════════════════════════════════════════════════════════════════════════════
-// File:   q9boardrun.c                                                                      Ver. 2.10
+// File:   q9boardrun.c                                                                      Ver. 2.20
 // Owner:  AF
 // Desc.:  Implementierung des Board-Boot-Runners, siehe q9boardrun.h.
 //
@@ -43,6 +43,8 @@
 // 26-11-28│ 2.10 │ YM2151-Soundchip ($FFFFB000, IRQ 1) mit Host-Tonausgabe (Q9_AUDIO=0:      │ Ada
 //         │      │ stumm); IRQ je Runde = hoechstes anstehendes Level statt "letzter        │
 //         │      │ Aufruf gewinnt" (i82786/YM2151 liegen unter dem Timer, s. Hauptschleife) │
+// 26-11-28│ 2.20 │ VS1053b-Decoder ($FFFF5000, IRQ 1); Host-Mischer (mixer.h) fuer alle       │ Ada
+//         │      │ Klangquellen, je Runde vor den Geraete-Polls                               │
 //═════════╧══════╧════════════════════════════════════════════════════════════════════════╧══════
 #include "q9boardrun.h"
 #include "q9board.h"
@@ -58,6 +60,7 @@
 #include "../devices/mc6845/mc6845.h"                  /* 5.24: MC6845-CRT-Controller             */
 #include "../devices/framebuf/framebuf.h"              /* 5.26: VRAM-Geraet                       */
 #include "../devices/i82786/q9_i82786.h"               /* Intel A82786 Graphics Coprocessor       */
+#include "../devices/audioout/mixer.h"                 /* Host-Mischer der Klangquellen           */
 #include "../devices/videobridge/videobridge.h"        /* 5.27: Host-Video-Bridge                  */
 #include "devreg.h"
 #include "boardcfg.h"
@@ -1734,7 +1737,9 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
     static q9_framebuf_t fb;                            /* 5.26: VRAM-Geraet                       */
     static q9_i82786_t   gdp;                           /* Intel A82786 Graphics Coprocessor       */
     static q9_ym2151_t   opm;                           /* Yamaha YM2151 FM-Soundchip              */
-    static q9_audioout_t audio;                         /* Host-Tonausgabe fuer den YM2151         */
+    static q9_audioout_t audio;                         /* Host-Tonausgabe                         */
+    static q9_mixer_t    mixer;                         /* Host-Mischer: YM2151 + VS1053b          */
+    static q9_vs1053_t   vsd;                           /* VLSI VS1053b MP3/WAV-Decoder            */
     static q9_clut_t  clut;                             /* 5.29-Nachtrag: CLUT-Geraet               */
     static q9_videobridge_t videobridge;                /* 5.27: Host-Video-Bridge                  */
     static q9_cf_t    cf_extra[Q9_CFG_MAX_CF];
@@ -1901,8 +1906,13 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
         int         want_audio = !(audio_env && audio_env[0] == '0');
         if (want_audio && q9_audioout_open(&audio, Q9_AUDIOOUT_RATE) != 0)
             fprintf(stderr, "q9board: keine Tonausgabe auf diesem Wirtssystem -- YM2151 laeuft stumm.\r\n");
-        q9_ym2151_init(&opm, want_audio ? &audio : NULL);
+        q9_mixer_init(&mixer, want_audio ? &audio : NULL);
+        q9_ym2151_init(&opm);
+        q9_mixer_add(&mixer, q9_ym2151_render, &opm);
         q9_m68krt_attach_ym2151(&opm);                  /* YM2151 Fenster $FFFFB000, IRQ 1        */
+        q9_vs1053_init(&vsd);
+        q9_mixer_add(&mixer, q9_vs1053_render, &vsd);
+        q9_m68krt_attach_vs1053(&vsd);                  /* VS1053b Fenster $FFFF5000, IRQ 1       */
     }
 
     /* 5.18-Fortsetzung: NACH allen attach_*-Aufrufen, VOR dem ersten CPU-Zyklus -- prueft die
@@ -2006,6 +2016,7 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
                Timer (6) registriert und haetten dessen Runden-Puls sonst ueberschrieben, wenn die
                CPU ihn nicht sofort annehmen kann (Maske >= 6). Ergebnis wie die bisher geforderte
                aufsteigende Registrierungsreihenfolge, nur unabhaengig von ihr. */
+            q9_mixer_poll(&mixer, now_ms);               /* Klang + Chip-Zeit (Timer, Decoder)   */
             irq = 0;
             {
                 int i, n = q9_devreg_count();
@@ -2058,5 +2069,5 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
 }
 
 //────────────────────────────────────────────────────────────────────────────────────────────────
-// EOF q9boardrun.c                                                                          Ver. 2.10
+// EOF q9boardrun.c                                                                          Ver. 2.20
 //────────────────────────────────────────────────────────────────────────────────────────────────

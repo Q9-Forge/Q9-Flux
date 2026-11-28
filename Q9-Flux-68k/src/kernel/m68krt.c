@@ -1981,6 +1981,32 @@ void q9_m68krt_attach_ym2151(q9_ym2151_t *opm)
     }
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_m68krt_attach_vs1053
+// Description: Register the VS1053b audio decoder at Q9_VS1053_BASE (0xFFFF5000, one I/O slot)
+//              with IRQ level 1 and vector 0x82; level-held while DREQ is high and enabled.
+// Parameter:   q9_vs1053_t *vs                         initialized VS1053b adapter state
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_m68krt_attach_vs1053(q9_vs1053_t *vs)
+{
+    if (vs) {
+        q9_device_t d;
+        memset(&d, 0, sizeof(d));
+        d.type       = "vs1053";
+        d.name       = "mp30";
+        d.base       = Q9_VS1053_BASE;
+        d.size       = Q9_VS1053_SIZE;
+        d.irq_level  = Q9_VS1053_IRQ_LEVEL;
+        d.irq_vector = Q9_VS1053_IRQ_VECTOR;
+        d.level_held = 1;
+        d.use_table  = 1;
+        d.vt         = &q9_devtype_vs1053;
+        d.state      = vs;
+        q9_devreg_add(d);
+    }
+}
+
 //────────────────────────────────────────────────────────────────────────────────────────────────
 // Function: q9_m68krt_attach_clut
 // Desc.:    5.29-Nachtrag: CLUT-Geraet in die Registry eintragen -- kein IRQ.

@@ -63,7 +63,9 @@
 # 26-11-28│ 4.50 │ Host-Tonausgabe (src/devices/audioout, AudioToolbox unter macOS) und          │ Ada
 #         │      │ Hoertest test-audio-tone (nicht Teil von "make test"); YM2151-Soundchip      │
 #         │      │ (src/devices/ym2151 + Q9-Flux-Devices/ym2151) in q9.exe, test-ym2151 (in      │
-#         │      │ "test"), Hoerdemo demo-ym2151                                                 │
+#         │      │ "test"), Hoerdemo demo-ym2151; VS1053b-Decoder (src/devices/vs1053 +         │
+#         │      │ Q9-Flux-Devices/vs1053, minimp3 als eigenes -w-Objekt), Host-Mischer          │
+#         │      │ (mixer.c), test-vs1053 (in "test")                                            │
 #═════════╧══════╧═════════════════════════════════════════════════════════════════════════╧══════
 
 CC      = gcc
@@ -181,7 +183,18 @@ DEVDESC_SRC = src/kernel/devdesc.c src/kernel/devschema.c src/kernel/devreg.c \
               src/devices/timer_irq/timer_irq.c src/devices/nettty/nettty.c \
               src/devices/remap/remap.c src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
               src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
-              src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c
+              src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
+              src/devices/audioout/mixer.c src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c
+
+# minimp3 (MP3-Decoder des VS1053b, vendort unter Q9-Flux-Devices/vs1053/third_party, CC0): eigenes
+# Objekt mit abgeschalteten Warnungen wie Musashi -- Fremdcode. Jedes Ziel mit $(DEVDESC_SRC) linkt
+# $(DEVDESC_OBJS) mit.
+MINIMP3_OBJ  = $(BUILD)/$(PLATFORM_DIR)/minimp3_impl.o
+DEVDESC_OBJS = $(MINIMP3_OBJ)
+
+$(MINIMP3_OBJ): ../Q9-Flux-Devices/vs1053/src/minimp3_impl.c ../Q9-Flux-Devices/vs1053/third_party/minimp3/minimp3.h
+	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
+	$(CC) -std=c99 -O2 -w -c $< -o $@
 
 # 5.2a: Board-Speicherlogik (RAM/ROM/Remap, docs/BOARD.md) -- Q9-eigener Code, volle CFLAGS
 # wie M68KRT_SRC.
@@ -197,7 +210,8 @@ BOARD_HDR = src/kernel/q9board.h src/kernel/q9boardrun.h src/kernel/q9gdbstub.h 
             src/devices/remap/remap.h src/devices/dhf/q9_dhf.h \
             src/devices/i82786/q9_i82786.h ../Q9-Flux-Devices/i82786/src/i82786.h ../Q9-Flux-Devices/i82786/src/i82786_regs.h \
             src/devices/ym2151/q9_ym2151.h ../Q9-Flux-Devices/ym2151/src/ym2151.h ../Q9-Flux-Devices/ym2151/src/ym2151_tables.h \
-            src/devices/audioout/audioout.h
+            src/devices/audioout/audioout.h src/devices/audioout/mixer.h \
+            src/devices/vs1053/q9_vs1053.h ../Q9-Flux-Devices/vs1053/src/vs1053.h
 
 # Fuenfunddreissigste Runde (2026-08-22, Andreas: "ich wollte eigentlich das man in den
 # Configurator kommt wenn man den emulator ohne parameter aufruft"): der interaktive Launcher/
@@ -296,11 +310,11 @@ host native: $(BUILD)/$(PLATFORM_DIR)/q9.exe
 $(BUILD)/$(PLATFORM_DIR)/q9.exe: $(M68KRT_SRC) $(M68KRT_HDR) \
                         $(BOARD_SRC) $(BOARD_HDR) $(BOARD_NET_SRC) $(BOARD_NET_HDR) \
                         $(SLIRP_SRC) $(SLIRP_HDR) $(LAUNCHER_SRC) $(LAUNCHER_HDR) \
-                        $(HOST_HAL_SRC) $(HDRS) $(MUSASHI_OBJS)
+                        $(HOST_HAL_SRC) $(HDRS) $(MUSASHI_OBJS) $(DEVDESC_OBJS)
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
 	$(CC) $(CFLAGS) -DQ9_HAVE_M68K $(BOARD_NET_FLAGS) $(SLIRP_FLAGS) $(AUDIO_FLAGS) -I$(MUSASHI_DIR) $(CAPSTONE_FLAGS) \
 	    $(M68KRT_SRC) $(BOARD_SRC) $(BOARD_NET_SRC) $(SLIRP_SRC) $(LAUNCHER_SRC) $(HOST_HAL_SRC) \
-	    $(MUSASHI_OBJS) $(BOARD_NET_LIBS) $(SLIRP_LIBS) $(CAPSTONE_LIBS) $(AUDIO_LIBS) $(HOST_EXTRA_LIBS) -o $@
+	    $(MUSASHI_OBJS) $(DEVDESC_OBJS) $(BOARD_NET_LIBS) $(SLIRP_LIBS) $(CAPSTONE_LIBS) $(AUDIO_LIBS) $(HOST_EXTRA_LIBS) -o $@
 ifneq ($(SLIRP_RUNTIME_DLLS),)
 	@cp $(SLIRP_RUNTIME_DLLS) $(BUILD)/$(PLATFORM_DIR)/
 endif
@@ -308,7 +322,7 @@ endif
 #───────────────────────────────────────────────────────────────────────────────────────────────
 # test / clean
 #───────────────────────────────────────────────────────────────────────────────────────────────
-test: test-pmmu test-gdbstub test-symbols test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-boardcfg-save test-ym2151 test-dhf test-dhf-driver
+test: test-pmmu test-gdbstub test-symbols test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-boardcfg-save test-ym2151 test-vs1053 test-dhf test-dhf-driver
 
 # Isolierter 68030-PMMU-Hosttest: keine Board-Geraete oder OS-Images.
 test-pmmu: $(MUSASHI_OBJS)
@@ -373,8 +387,21 @@ test-ym2151:
 	    -o $(BUILD)/$(PLATFORM_DIR)/test_ym2151
 	$(BUILD)/$(PLATFORM_DIR)/test_ym2151
 	$(CC) $(CFLAGS) test/19_test_ym2151_dev.c src/devices/ym2151/q9_ym2151.c $(YM2151_SRC) $(AUDIO_SRC) \
-	    -o $(BUILD)/$(PLATFORM_DIR)/test_ym2151_dev
+	    src/devices/audioout/mixer.c -o $(BUILD)/$(PLATFORM_DIR)/test_ym2151_dev
 	$(BUILD)/$(PLATFORM_DIR)/test_ym2151_dev
+
+# VS1053b: Kern-Unit-Tests (mit tests/data/sine440.mp3, daher im Kernverzeichnis ausgefuehrt) und
+# Busadapter + Mischer (Registerfenster, DREQ-IRQ, Mischen zweier Quellen).
+VS1053_SRC = ../Q9-Flux-Devices/vs1053/src/vs1053.c
+test-vs1053: $(MINIMP3_OBJ)
+	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
+	$(CC) $(CFLAGS) -I../Q9-Flux-Devices/vs1053/src ../Q9-Flux-Devices/vs1053/tests/test_vs1053.c $(VS1053_SRC) \
+	    $(MINIMP3_OBJ) -o $(BUILD)/$(PLATFORM_DIR)/test_vs1053
+	cd ../Q9-Flux-Devices/vs1053 && $(CURDIR)/$(BUILD)/$(PLATFORM_DIR)/test_vs1053
+	$(CC) $(CFLAGS) test/20_test_vs1053_dev.c src/devices/vs1053/q9_vs1053.c $(VS1053_SRC) $(MINIMP3_OBJ) \
+	    src/devices/ym2151/q9_ym2151.c $(YM2151_SRC) $(AUDIO_SRC) src/devices/audioout/mixer.c \
+	    -o $(BUILD)/$(PLATFORM_DIR)/test_vs1053_dev
+	$(BUILD)/$(PLATFORM_DIR)/test_vs1053_dev
 
 test-dhf:
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
@@ -387,7 +414,7 @@ test-dhf:
 # dessen Init/Read/Write/GetStat/SetStat-Einspruenge ueber die echte Musashi-CPU aus, inklusive
 # echter MMIO-Bus-Weiterleitung an q9_devtype_dhf (dasselbe Geraet wie test-io-dispatch). Braucht
 # denselben Quelldatei-/Musashi-Objektsatz wie test-io-dispatch, s. dortiger Kommentar.
-test-dhf-driver: $(MUSASHI_OBJS) $(DHFDRV_MOD)
+test-dhf-driver: $(MUSASHI_OBJS) $(DEVDESC_OBJS) $(DHFDRV_MOD)
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
 	$(CC) $(CFLAGS) -DQ9_HAVE_M68K -I$(MUSASHI_DIR) -I$(MUSASHI_GEN) \
 	    test/14_test_dhf_driver.c test/07_hal_stub.c \
@@ -401,36 +428,37 @@ test-dhf-driver: $(MUSASHI_OBJS) $(DHFDRV_MOD)
 	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
 	    src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
 	    src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
-	    $(MUSASHI_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_dhf_driver
+	    src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c \
+	    $(MUSASHI_OBJS) $(DEVDESC_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_dhf_driver
 	$(BUILD)/$(PLATFORM_DIR)/test_dhf_driver
 
 # Hardware-Vereinheitlichung (2026-08-20), Pilot "cf": Rauchtest fuer devdesc.h/.c -- Registry-
 # Lookup + typspezifische Felder (q9_devdesc_cf.extra_fields aus cf.c) + gemeinsame Basisfelder
 # (q9_devschema_common_fields). Reine Datenstruktur-Pruefung wie test-devschema, keine Board-/CPU-
 # Abhaengigkeit trotz cf.c im Link (dessen ATA-PIO-Funktionen werden hier gar nicht aufgerufen).
-test-devdesc:
+test-devdesc: $(DEVDESC_OBJS)
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
-	$(CC) $(CFLAGS) test/12_test_devdesc.c test/07_hal_stub.c $(DEVDESC_SRC) \
+	$(CC) $(CFLAGS) test/12_test_devdesc.c test/07_hal_stub.c $(DEVDESC_SRC) $(DEVDESC_OBJS) \
 	    -o $(BUILD)/$(PLATFORM_DIR)/test_devdesc
 	$(BUILD)/$(PLATFORM_DIR)/test_devdesc
 
 # 5.18-Fortsetzung: useSlot/slot (boardcfg.h/.c) -- Adressberechnung + Parser-Fehlerpfade, reine
 # Datenstruktur-/Parser-Pruefung, kein Board/keine CPU. Schreibt eine wegwerfbare Scratch-.q9-Datei
 # im PLATFORM_DIR (portabel statt /tmp, von "make clean" erfasst).
-test-useslot:
+test-useslot: $(DEVDESC_OBJS)
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
 	$(CC) $(CFLAGS) test/10_test_useslot.c test/07_hal_stub.c src/kernel/boardcfg.c \
-	    $(DEVDESC_SRC) \
+	    $(DEVDESC_SRC) $(DEVDESC_OBJS) \
 	    -o $(BUILD)/$(PLATFORM_DIR)/test_useslot
 	cd $(BUILD)/$(PLATFORM_DIR) && ./test_useslot
 
 # Q9FLUX_EDITOR_de.md 4.7: q9_board_cfg_save() (boardcfg.h/.c) -- Gegenstueck zu q9_board_cfg_load(),
 # reine Datenstruktur-/Serialisierungs-Pruefung (Load+Save+Load-Roundtrip inkl. [cfN]-Abschnitte und
 # relativer Pfade). Schreibt wegwerfbare Scratch-.q9-Dateien im PLATFORM_DIR (wie test-useslot).
-test-boardcfg-save:
+test-boardcfg-save: $(DEVDESC_OBJS)
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
 	$(CC) $(CFLAGS) test/11_test_boardcfg_save.c test/07_hal_stub.c src/kernel/boardcfg.c \
-	    $(DEVDESC_SRC) \
+	    $(DEVDESC_SRC) $(DEVDESC_OBJS) \
 	    -o $(BUILD)/$(PLATFORM_DIR)/test_boardcfg_save
 	cd $(BUILD)/$(PLATFORM_DIR) && ./test_boardcfg_save
 
@@ -438,7 +466,7 @@ test-boardcfg-save:
 # (eindeutiger Slot / kleineres Fenster als der Slot / mehrdeutiger Slot MC6845+CLUT / komplett
 # unregistrierter Slot) -- direkt ueber die echten m68k_read/write_memory_*-Funktionen, s.
 # test/09_test_io_dispatch.c Kopfkommentar. Braucht dieselben Musashi-Objekte wie "host".
-test-io-dispatch: $(MUSASHI_OBJS)
+test-io-dispatch: $(MUSASHI_OBJS) $(DEVDESC_OBJS)
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
 	$(CC) $(CFLAGS) -DQ9_HAVE_M68K -I$(MUSASHI_DIR) -I$(MUSASHI_GEN) \
 	    test/09_test_io_dispatch.c test/07_hal_stub.c \
@@ -452,7 +480,8 @@ test-io-dispatch: $(MUSASHI_OBJS)
 	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
 	    src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
 	    src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
-	    $(MUSASHI_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_io_dispatch
+	    src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c \
+	    $(MUSASHI_OBJS) $(DEVDESC_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_io_dispatch
 	$(BUILD)/$(PLATFORM_DIR)/test_io_dispatch
 
 # Editor-Grundstein (tools/q9-flux-editor/, docs/Q9FLUX_EDITOR_de.md): Selbsttest fuer die rohen
@@ -753,7 +782,7 @@ clean:
 distclean: clean
 	rm -rf $(BUILD)
 
-.PHONY: test-pmmu build host native q9fat test test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-dhf test-dhf-driver test-audio-tone demo-ym2151 test-ym2151 test-riscv test-rvboard test-rvtimer test-rvextirq test-rvnuttx test-gdbstub clean distclean
+.PHONY: test-pmmu build host native q9fat test test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-dhf test-dhf-driver test-audio-tone demo-ym2151 test-ym2151 test-vs1053 test-riscv test-rvboard test-rvtimer test-rvextirq test-rvnuttx test-gdbstub clean distclean
 
 #─────────────────────────────────────────────────────────────────────────────────────────────────
 # EOF Makefile                                                                            Ver. 4.50

@@ -41,6 +41,7 @@
 #include "../devices/dhf/q9_dhf.h"
 #include "../devices/i82786/q9_i82786.h"
 #include "../devices/ym2151/q9_ym2151.h"
+#include "../devices/vs1053/q9_vs1053.h"
 #include <string.h>
 
 /* Descriptor/DescriptorName -- EINMAL definiert (s. devdesc.h-Kopfkommentar), Inhalt entspricht
@@ -76,6 +77,7 @@ static const q9_devdesc_t *const g_devdesc_registry[] = {
     &q9_devdesc_dhf,
     &q9_devdesc_i82786,
     &q9_devdesc_ym2151,
+    &q9_devdesc_vs1053,
 };
 #define Q9_DEVDESC_COUNT (int)(sizeof(g_devdesc_registry) / sizeof(g_devdesc_registry[0]))
 

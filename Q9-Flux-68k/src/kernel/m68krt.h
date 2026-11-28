@@ -47,6 +47,7 @@
 #include "../devices/framebuf/framebuf.h"              /* 5.26: q9_framebuf_t                     */
 #include "../devices/i82786/q9_i82786.h"               /* Intel A82786 Graphics Coprocessor       */
 #include "../devices/ym2151/q9_ym2151.h"               /* Yamaha YM2151 FM-Soundchip              */
+#include "../devices/vs1053/q9_vs1053.h"               /* VLSI VS1053b MP3/WAV-Decoder            */
 #include "../devices/clut/clut.h"                      /* 5.29-Nachtrag: q9_clut_t                 */
 
 #define Q9_M68KRT_OK        0
@@ -188,6 +189,14 @@ void q9_m68krt_attach_i82786  (q9_i82786_t *gdp);
 // Call:     q9_m68krt_attach_ym2151(&opm);
 //════════════════════════════════════════════════════════════════════════════════════════════════
 void q9_m68krt_attach_ym2151(q9_ym2151_t *opm);
+
+//════════════════════════════════════════════════════════════════════════════════════════════════
+// Function: q9_m68krt_attach_vs1053
+// Desc.:    Haengt den VS1053b-Decoder (q9_vs1053.h) ein: Fenster Q9_VS1053_BASE ($FFFF5000, ein
+//           Slot), DREQ-IRQ Level 1, Vektor 0x82, level-held solange DREQ an und freigegeben.
+// Call:     q9_m68krt_attach_vs1053(&vs);
+//════════════════════════════════════════════════════════════════════════════════════════════════
+void q9_m68krt_attach_vs1053(q9_vs1053_t *vs);
 
 //════════════════════════════════════════════════════════════════════════════════════════════════
 // Function: q9_m68krt_attach_clut

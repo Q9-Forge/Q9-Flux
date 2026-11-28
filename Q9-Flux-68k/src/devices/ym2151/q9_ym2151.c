@@ -3,7 +3,7 @@
 //
 // Description: Q9-Flux-68k bus device adapter for the Yamaha YM2151, see q9_ym2151.h.
 // Owner:       afoe / ada
-// Version:     0.10
+// Version:     0.20
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -12,21 +12,25 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-28| 0.10| Initial version: register window, timer IRQ, real-time rendering         | ada
+// 26-11-28| 0.20| Timing and output moved to the host mixer (mixer.h); render function     | ada
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "q9_ym2151.h"
 #include <string.h>
 
-#define CHUNK_FRAMES 256u
-
-int q9_ym2151_init(q9_ym2151_t *opm, q9_audioout_t *out)
+int q9_ym2151_init(q9_ym2151_t *opm)
 {
     if (!opm)
         return -1;
     memset(opm, 0, sizeof(*opm));
     ym2151_init(&opm->chip, YM2151_CLOCK_DEFAULT);
-    opm->out = out;
     return 0;
+}
+
+void q9_ym2151_render(void *state, int16_t *lr, uint32_t frames, uint32_t rate)
+{
+    q9_ym2151_t *opm = (q9_ym2151_t *)state;
+    ym2151_render(&opm->chip, lr, frames, rate);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -43,62 +47,6 @@ static void ym2151_dev_write8(q9_device_t *dev, uint32_t addr, uint8_t val)
 {
     q9_ym2151_t *opm = (q9_ym2151_t *)dev->state;
     ym2151_write(&opm->chip, (addr - dev->base) & 1u, val);
-}
-
-//-------------------------------------------------------------------------------------------------
-// Silence ahead of the sound, so that the host can take a little more than we deliver per poll
-// without running dry (at the start and again after an underrun).
-//-------------------------------------------------------------------------------------------------
-static void keep_cushion(q9_audioout_t *out)
-{
-    static const int16_t zero[CHUNK_FRAMES * 2u];
-    uint32_t want = Q9_AUDIOOUT_RATE / 1000u * Q9_YM2151_CUSHION_MS;
-
-    if (q9_audioout_queued(out) >= Q9_AUDIOOUT_RATE / 1000u * 5u)
-        return;
-    while (want > 0) {
-        uint32_t n = want < CHUNK_FRAMES ? want : CHUNK_FRAMES;
-        if (q9_audioout_write(out, zero, n) == 0)
-            break;
-        want -= n;
-    }
-}
-
-//-------------------------------------------------------------------------------------------------
-// Main-loop poll: render the chip samples for the time since the last poll.
-//-------------------------------------------------------------------------------------------------
-static void ym2151_dev_poll(q9_device_t *dev, uint32_t now_ms)
-{
-    q9_ym2151_t *opm = (q9_ym2151_t *)dev->state;
-    int16_t      buf[CHUNK_FRAMES * 2u];
-    uint32_t     elapsed;
-    uint32_t     frames;
-    int          audible;
-
-    if (!opm->started) {
-        opm->started = 1;
-        opm->last_ms = now_ms;
-        return;
-    }
-    elapsed = now_ms - opm->last_ms;
-    if (elapsed == 0)
-        return;
-    opm->last_ms = now_ms;
-    if (elapsed > Q9_YM2151_MAX_CATCHUP_MS)
-        elapsed = Q9_YM2151_MAX_CATCHUP_MS;
-
-    frames     = (elapsed * Q9_AUDIOOUT_RATE + opm->frac) / 1000u;
-    opm->frac  = (elapsed * Q9_AUDIOOUT_RATE + opm->frac) % 1000u;
-    audible    = opm->out && opm->out->open;
-    if (audible)
-        keep_cushion(opm->out);
-    while (frames > 0) {
-        uint32_t n = frames < CHUNK_FRAMES ? frames : CHUNK_FRAMES;
-        ym2151_render(&opm->chip, buf, n, Q9_AUDIOOUT_RATE);
-        if (audible)
-            (void)q9_audioout_write(opm->out, buf, n);  /* full: drop, the host clock drifts   */
-        frames -= n;
-    }
 }
 
 static int ym2151_dev_irq_pending(q9_device_t *dev)
@@ -120,7 +68,7 @@ const q9_device_vtable_t q9_devtype_ym2151 = {
     .write16       = NULL,
     .read32        = NULL,
     .write32       = NULL,
-    .poll          = ym2151_dev_poll,
+    .poll          = NULL,                     /* time comes from the host mixer         */
     .irq_pending   = ym2151_dev_irq_pending,
     .reset         = ym2151_dev_reset,
     .irq_vector_fn = NULL,
