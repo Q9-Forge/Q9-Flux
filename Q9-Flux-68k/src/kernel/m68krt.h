@@ -46,6 +46,7 @@
 #include "../devices/mc6845/mc6845.h"                  /* 5.24: q9_mc6845_t                       */
 #include "../devices/framebuf/framebuf.h"              /* 5.26: q9_framebuf_t                     */
 #include "../devices/i82786/q9_i82786.h"               /* Intel A82786 Graphics Coprocessor       */
+#include "../devices/ym2151/q9_ym2151.h"               /* Yamaha YM2151 FM-Soundchip              */
 #include "../devices/clut/clut.h"                      /* 5.29-Nachtrag: q9_clut_t                 */
 
 #define Q9_M68KRT_OK        0
@@ -178,6 +179,15 @@ void q9_m68krt_attach_mc6845(q9_mc6845_t *crtc);
 //════════════════════════════════════════════════════════════════════════════════════════════════
 void q9_m68krt_attach_framebuf(q9_framebuf_t *fb);
 void q9_m68krt_attach_i82786  (q9_i82786_t *gdp);
+
+//════════════════════════════════════════════════════════════════════════════════════════════════
+// Function: q9_m68krt_attach_ym2151
+// Desc.:    Haengt den YM2151-Soundchip (q9_ym2151.h) in die Geraete-Registry ein: Fenster
+//           Q9_YM2151_BASE (ein 256-Byte-Slot), Timer-IRQ Level 1, Vektor 0x81, level-held (die
+//           Leitung bleibt an, bis der Treiber das Timer-Flag per F-RESET loescht).
+// Call:     q9_m68krt_attach_ym2151(&opm);
+//════════════════════════════════════════════════════════════════════════════════════════════════
+void q9_m68krt_attach_ym2151(q9_ym2151_t *opm);
 
 //════════════════════════════════════════════════════════════════════════════════════════════════
 // Function: q9_m68krt_attach_clut

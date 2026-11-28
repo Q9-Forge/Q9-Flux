@@ -1955,6 +1955,32 @@ void q9_m68krt_attach_i82786(q9_i82786_t *gdp)
     }
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_m68krt_attach_ym2151
+// Description: Register the Yamaha YM2151 sound chip at Q9_YM2151_BASE (0xFFFFB000, one I/O
+//              slot) with IRQ level 1 and vector 0x81; level-held until the timer flag is reset.
+// Parameter:   q9_ym2151_t *opm                        initialized YM2151 adapter state
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_m68krt_attach_ym2151(q9_ym2151_t *opm)
+{
+    if (opm) {
+        q9_device_t d;
+        memset(&d, 0, sizeof(d));
+        d.type       = "ym2151";
+        d.name       = "opm0";
+        d.base       = Q9_YM2151_BASE;
+        d.size       = Q9_YM2151_SIZE;
+        d.irq_level  = Q9_YM2151_IRQ_LEVEL;
+        d.irq_vector = Q9_YM2151_IRQ_VECTOR;
+        d.level_held = 1;
+        d.use_table  = 1;
+        d.vt         = &q9_devtype_ym2151;
+        d.state      = opm;
+        q9_devreg_add(d);
+    }
+}
+
 //────────────────────────────────────────────────────────────────────────────────────────────────
 // Function: q9_m68krt_attach_clut
 // Desc.:    5.29-Nachtrag: CLUT-Geraet in die Registry eintragen -- kein IRQ.

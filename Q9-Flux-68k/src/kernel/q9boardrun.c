@@ -1,5 +1,5 @@
 //════════════════════════════════════════════════════════════════════════════════════════════════
-// File:   q9boardrun.c                                                                      Ver. 2.00
+// File:   q9boardrun.c                                                                      Ver. 2.10
 // Owner:  AF
 // Desc.:  Implementierung des Board-Boot-Runners, siehe q9boardrun.h.
 //
@@ -40,6 +40,9 @@
 //         │      │ "cpu" (boardcfg.h) auf q9_cpu_type_t ab und reicht ihn an q9_m68krt_init()      │
 //         │      │ durch -- macht die CPU-Typ-Wahl config-steuerbar statt nur per versteckter      │
 //         │      │ Q9_CPU=ec030-Env-Var                                                            │
+// 26-11-28│ 2.10 │ YM2151-Soundchip ($FFFFB000, IRQ 1) mit Host-Tonausgabe (Q9_AUDIO=0:      │ Ada
+//         │      │ stumm); IRQ je Runde = hoechstes anstehendes Level statt "letzter        │
+//         │      │ Aufruf gewinnt" (i82786/YM2151 liegen unter dem Timer, s. Hauptschleife) │
 //═════════╧══════╧════════════════════════════════════════════════════════════════════════╧══════
 #include "q9boardrun.h"
 #include "q9board.h"
@@ -1730,6 +1733,8 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
     static q9_mc6845_t crtc;                           /* 5.24: MC6845-CRT-Controller             */
     static q9_framebuf_t fb;                            /* 5.26: VRAM-Geraet                       */
     static q9_i82786_t   gdp;                           /* Intel A82786 Graphics Coprocessor       */
+    static q9_ym2151_t   opm;                           /* Yamaha YM2151 FM-Soundchip              */
+    static q9_audioout_t audio;                         /* Host-Tonausgabe fuer den YM2151         */
     static q9_clut_t  clut;                             /* 5.29-Nachtrag: CLUT-Geraet               */
     static q9_videobridge_t videobridge;                /* 5.27: Host-Video-Bridge                  */
     static q9_cf_t    cf_extra[Q9_CFG_MAX_CF];
@@ -1889,6 +1894,16 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
     q9_m68krt_attach_clut(&clut);                       /* 5.29-Nachtrag: CLUT-Fenster $FFFFA010  */
     q9_i82786_init(&gdp, board_gdp_vram, sizeof(board_gdp_vram));
     q9_m68krt_attach_i82786(&gdp);                      /* Intel A82786 Fenster $FC000000         */
+    {
+        /* YM2151 an $FFFFB000, Ton ueber den Lautsprecher des Wirts. Q9_AUDIO=0 schaltet nur die
+           Ausgabe ab -- der Chip samt Timer-IRQ laeuft dann stumm weiter. */
+        const char *audio_env  = getenv("Q9_AUDIO");
+        int         want_audio = !(audio_env && audio_env[0] == '0');
+        if (want_audio && q9_audioout_open(&audio, Q9_AUDIOOUT_RATE) != 0)
+            fprintf(stderr, "q9board: keine Tonausgabe auf diesem Wirtssystem -- YM2151 laeuft stumm.\r\n");
+        q9_ym2151_init(&opm, want_audio ? &audio : NULL);
+        q9_m68krt_attach_ym2151(&opm);                  /* YM2151 Fenster $FFFFB000, IRQ 1        */
+    }
 
     /* 5.18-Fortsetzung: NACH allen attach_*-Aufrufen, VOR dem ersten CPU-Zyklus -- prueft die
        vollstaendige Registry auf echte Adressueberlappungen (s. Funktionskommentar oben). */
@@ -1986,17 +2001,26 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
                s. Kommentare in q9_m68krt_attach_board/attach_nic) ist deshalb bewusst
                aufsteigend nach IRQ-Level gehalten, damit bei gleichzeitig anstehenden Interrupts
                am Ende dieser Schleife das hoechste Level uebrig bleibt -- genau wie vor 5.17. */
+            /* 2026-11-28: nicht mehr "letzter Aufruf gewinnt", sondern einmal das HOECHSTE anstehende
+               Level setzen -- i82786 (2) und YM2151 (1, level-held, steht oft an) werden NACH dem
+               Timer (6) registriert und haetten dessen Runden-Puls sonst ueberschrieben, wenn die
+               CPU ihn nicht sofort annehmen kann (Maske >= 6). Ergebnis wie die bisher geforderte
+               aufsteigende Registrierungsreihenfolge, nur unabhaengig von ihr. */
             irq = 0;
             {
                 int i, n = q9_devreg_count();
+                int level = 0;
                 for (i = 0; i < n; i++) {
                     q9_device_t *d = q9_devreg_get(i);
                     q9_device_poll(d, now_ms);
                     if (q9_device_irq_pending(d)) {
-                        cpu.set_irq(cpu.ctx, d->irq_level);
+                        if (d->irq_level > level)
+                            level = d->irq_level;
                         irq = 1;
                     }
                 }
+                if (level > 0)
+                    cpu.set_irq(cpu.ctx, level);
             }
 
             q9_videobridge_poll(&videobridge, now_ms);      /* 5.27: nichtblockierend, s. videobridge.h */
@@ -2034,5 +2058,5 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
 }
 
 //────────────────────────────────────────────────────────────────────────────────────────────────
-// EOF q9boardrun.c                                                                          Ver. 1.90
+// EOF q9boardrun.c                                                                          Ver. 2.10
 //────────────────────────────────────────────────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 #═════════════════════════════════════════════════════════════════════════════════════════════════
-# File:   Makefile                                                                        Ver. 4.40
+# File:   Makefile                                                                        Ver. 4.50
 # Owner:  AF
 # Desc.:  Q9-Flux Build-System (68030-Emulator fuer echtes OS-9/68k, seit 6.5/6.8 mit RISC-V32-
 #         Bring-up-Vorbereitung).
@@ -60,6 +60,10 @@
 #         │      │ auf 3.60 stehen geblieben, jetzt nachgezogen. test-boardcfg-save dazu            │
 #         │      │ (q9_board_cfg_save() in boardcfg.h/.c -- Q9FLUX_EDITOR_de.md 4.7, Andreas:       │
 #         │      │ "Speichern-Funktion")                                                            │
+# 26-11-28│ 4.50 │ Host-Tonausgabe (src/devices/audioout, AudioToolbox unter macOS) und          │ Ada
+#         │      │ Hoertest test-audio-tone (nicht Teil von "make test"); YM2151-Soundchip      │
+#         │      │ (src/devices/ym2151 + Q9-Flux-Devices/ym2151) in q9.exe, test-ym2151 (in      │
+#         │      │ "test"), Hoerdemo demo-ym2151                                                 │
 #═════════╧══════╧═════════════════════════════════════════════════════════════════════════╧══════
 
 CC      = gcc
@@ -176,7 +180,8 @@ DEVDESC_SRC = src/kernel/devdesc.c src/kernel/devschema.c src/kernel/devreg.c \
               src/devices/duart68681/duart68681.c src/devices/rtc72421/rtc72421.c \
               src/devices/timer_irq/timer_irq.c src/devices/nettty/nettty.c \
               src/devices/remap/remap.c src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
-              src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c
+              src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
+              src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c
 
 # 5.2a: Board-Speicherlogik (RAM/ROM/Remap, docs/BOARD.md) -- Q9-eigener Code, volle CFLAGS
 # wie M68KRT_SRC.
@@ -190,7 +195,9 @@ BOARD_HDR = src/kernel/q9board.h src/kernel/q9boardrun.h src/kernel/q9gdbstub.h 
             src/devices/duart68681/duart68681.h src/devices/rtc72421/rtc72421.h \
             src/devices/timer_irq/timer_irq.h src/devices/nettty/nettty.h \
             src/devices/remap/remap.h src/devices/dhf/q9_dhf.h \
-            src/devices/i82786/q9_i82786.h ../Q9-Flux-Devices/i82786/src/i82786.h ../Q9-Flux-Devices/i82786/src/i82786_regs.h
+            src/devices/i82786/q9_i82786.h ../Q9-Flux-Devices/i82786/src/i82786.h ../Q9-Flux-Devices/i82786/src/i82786_regs.h \
+            src/devices/ym2151/q9_ym2151.h ../Q9-Flux-Devices/ym2151/src/ym2151.h ../Q9-Flux-Devices/ym2151/src/ym2151_tables.h \
+            src/devices/audioout/audioout.h
 
 # Fuenfunddreissigste Runde (2026-08-22, Andreas: "ich wollte eigentlich das man in den
 # Configurator kommt wenn man den emulator ohne parameter aufruft"): der interaktive Launcher/
@@ -258,6 +265,16 @@ else
     endif
 endif
 
+# Host-Tonausgabe (src/devices/audioout, Sound-Emulation Stufe 1): macOS ueber AudioToolbox
+# (AudioQueue, gehoert zum System, keine Zusatzbibliothek). Auf anderen Wirtssystemen bleibt
+# Q9_HAVE_COREAUDIO ungesetzt, q9_audioout_open() meldet -1 und es gibt keinen Ton.
+AUDIO_SRC = src/devices/audioout/audioout.c
+AUDIO_HDR = src/devices/audioout/audioout.h
+ifeq ($(shell uname -s 2>/dev/null),Darwin)
+    AUDIO_FLAGS = -DQ9_HAVE_COREAUDIO
+    AUDIO_LIBS  = -framework AudioToolbox
+endif
+
 #───────────────────────────────────────────────────────────────────────────────────────────────
 # host tools: portable C utilities (can later share their image-format core with Q9)
 #───────────────────────────────────────────────────────────────────────────────────────────────
@@ -281,9 +298,9 @@ $(BUILD)/$(PLATFORM_DIR)/q9.exe: $(M68KRT_SRC) $(M68KRT_HDR) \
                         $(SLIRP_SRC) $(SLIRP_HDR) $(LAUNCHER_SRC) $(LAUNCHER_HDR) \
                         $(HOST_HAL_SRC) $(HDRS) $(MUSASHI_OBJS)
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
-	$(CC) $(CFLAGS) -DQ9_HAVE_M68K $(BOARD_NET_FLAGS) $(SLIRP_FLAGS) -I$(MUSASHI_DIR) $(CAPSTONE_FLAGS) \
+	$(CC) $(CFLAGS) -DQ9_HAVE_M68K $(BOARD_NET_FLAGS) $(SLIRP_FLAGS) $(AUDIO_FLAGS) -I$(MUSASHI_DIR) $(CAPSTONE_FLAGS) \
 	    $(M68KRT_SRC) $(BOARD_SRC) $(BOARD_NET_SRC) $(SLIRP_SRC) $(LAUNCHER_SRC) $(HOST_HAL_SRC) \
-	    $(MUSASHI_OBJS) $(BOARD_NET_LIBS) $(SLIRP_LIBS) $(CAPSTONE_LIBS) $(HOST_EXTRA_LIBS) -o $@
+	    $(MUSASHI_OBJS) $(BOARD_NET_LIBS) $(SLIRP_LIBS) $(CAPSTONE_LIBS) $(AUDIO_LIBS) $(HOST_EXTRA_LIBS) -o $@
 ifneq ($(SLIRP_RUNTIME_DLLS),)
 	@cp $(SLIRP_RUNTIME_DLLS) $(BUILD)/$(PLATFORM_DIR)/
 endif
@@ -291,7 +308,7 @@ endif
 #───────────────────────────────────────────────────────────────────────────────────────────────
 # test / clean
 #───────────────────────────────────────────────────────────────────────────────────────────────
-test: test-pmmu test-gdbstub test-symbols test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-boardcfg-save test-dhf test-dhf-driver
+test: test-pmmu test-gdbstub test-symbols test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-boardcfg-save test-ym2151 test-dhf test-dhf-driver
 
 # Isolierter 68030-PMMU-Hosttest: keine Board-Geraete oder OS-Images.
 test-pmmu: $(MUSASHI_OBJS)
@@ -331,6 +348,34 @@ test-devschema:
 
 # 2026-09-25: Rauchtest fuer DHF (Direct Host Filesystem, docs/HOSTFS_MANAGER_de.md) -- reines
 # MMIO-Registerprotokoll gegen q9_devtype_dhf, ohne 68k-CPU/OS-9-Treiber, analog test-cf-sector.
+# Hoertest der Host-Tonausgabe: 2 s Sinus 440 Hz ueber den Lautsprecher. Bewusst NICHT in "test"
+# (braucht ein Audiogeraet und macht Laerm).
+test-audio-tone:
+	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
+	$(CC) $(CFLAGS) $(AUDIO_FLAGS) test/17_test_audio_tone.c $(AUDIO_SRC) \
+	    $(AUDIO_LIBS) -lm -o $(BUILD)/$(PLATFORM_DIR)/test_audio_tone
+	$(BUILD)/$(PLATFORM_DIR)/test_audio_tone
+
+# Hoerdemo des YM2151-Kerns (Q9-Flux-Devices/ym2151) ueber die Host-Tonausgabe: Musik + Effekte,
+# noch ohne Emulator. Ebenfalls nicht in "test".
+YM2151_SRC = ../Q9-Flux-Devices/ym2151/src/ym2151.c
+YM2151_HDR = ../Q9-Flux-Devices/ym2151/src/ym2151.h
+demo-ym2151:
+	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
+	$(CC) $(CFLAGS) $(AUDIO_FLAGS) test/18_demo_ym2151.c $(YM2151_SRC) $(AUDIO_SRC) \
+	    $(AUDIO_LIBS) -lm -o $(BUILD)/$(PLATFORM_DIR)/demo_ym2151
+	$(BUILD)/$(PLATFORM_DIR)/demo_ym2151
+
+# YM2151-Busadapter ohne Tonausgabe (Registerfenster, Timer-IRQ in Wanduhrzeit, Reset).
+test-ym2151:
+	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
+	$(CC) $(CFLAGS) -I../Q9-Flux-Devices/ym2151/src ../Q9-Flux-Devices/ym2151/tests/test_ym2151.c $(YM2151_SRC) \
+	    -o $(BUILD)/$(PLATFORM_DIR)/test_ym2151
+	$(BUILD)/$(PLATFORM_DIR)/test_ym2151
+	$(CC) $(CFLAGS) test/19_test_ym2151_dev.c src/devices/ym2151/q9_ym2151.c $(YM2151_SRC) $(AUDIO_SRC) \
+	    -o $(BUILD)/$(PLATFORM_DIR)/test_ym2151_dev
+	$(BUILD)/$(PLATFORM_DIR)/test_ym2151_dev
+
 test-dhf:
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
 	$(CC) $(CFLAGS) test/13_test_dhf.c src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
@@ -355,6 +400,7 @@ test-dhf-driver: $(MUSASHI_OBJS) $(DHFDRV_MOD)
 	    src/devices/nic/q9nic.c src/devices/framebuf/framebuf.c \
 	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
 	    src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
+	    src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
 	    $(MUSASHI_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_dhf_driver
 	$(BUILD)/$(PLATFORM_DIR)/test_dhf_driver
 
@@ -405,6 +451,7 @@ test-io-dispatch: $(MUSASHI_OBJS)
 	    src/devices/nic/q9nic.c src/devices/framebuf/framebuf.c \
 	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
 	    src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
+	    src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
 	    $(MUSASHI_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_io_dispatch
 	$(BUILD)/$(PLATFORM_DIR)/test_io_dispatch
 
@@ -706,8 +753,8 @@ clean:
 distclean: clean
 	rm -rf $(BUILD)
 
-.PHONY: test-pmmu build host native q9fat test test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-dhf test-dhf-driver test-riscv test-rvboard test-rvtimer test-rvextirq test-rvnuttx test-gdbstub clean distclean
+.PHONY: test-pmmu build host native q9fat test test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-dhf test-dhf-driver test-audio-tone demo-ym2151 test-ym2151 test-riscv test-rvboard test-rvtimer test-rvextirq test-rvnuttx test-gdbstub clean distclean
 
 #─────────────────────────────────────────────────────────────────────────────────────────────────
-# EOF Makefile                                                                            Ver. 4.40
+# EOF Makefile                                                                            Ver. 4.50
 #─────────────────────────────────────────────────────────────────────────────────────────────────
