@@ -1,5 +1,5 @@
 //════════════════════════════════════════════════════════════════════════════════════════════════
-// File:   18_demo_ym2151.c                                                               Ver. 0.10
+// File:   18_demo_ym2151.c                                                               Ver. 0.20
 // Owner:  AF
 // Desc.:  Hoerdemo fuer den YM2151-Kern (Q9-Flux-Devices/ym2151) ueber die Host-Tonausgabe
 //         (audioout.h), noch ohne Emulator: das Programm schreibt die Chipregister selbst, wie es
@@ -9,12 +9,15 @@
 //           Teil 2: typische Spiel-Effekte: Laser, Sprung, Muenze, Power-up, Explosion.
 //         Nicht Teil von "make test": make demo-ym2151
 //         Mit "--wav <datei>" statt Lautsprecher in eine WAV-Datei (48 kHz, 16 Bit, Stereo).
+//         Mit "--vgm <datei>" statt Lautsprecher als VGM-Datei (v1.51, nur YM2151): alle
+//         Registerschreibzugriffe mit Wartezeiten -- spielbar mit opmplay unter OS-9.
 //
 // Edition History
 //─────────┬──────┬────────────────────────────────────────────────────────────────────────┬──────
 // Date    │ Ver. │ Description                                                            │ By
 //─────────┼──────┼────────────────────────────────────────────────────────────────────────┼──────
 // 26-11-28│ 0.10 │ Initiale Version                                                       │ Ada
+// 26-11-28│ 0.20 │ --vgm: Aufzeichnung als VGM-Datei fuer den OS-9-Player opmplay         │ Ada
 //═════════╧══════╧════════════════════════════════════════════════════════════════════════╧══════
 #define _POSIX_C_SOURCE 200809L
 #include "../src/devices/audioout/audioout.h"
@@ -28,6 +31,51 @@ static q9_audioout_t ao;
 static ym2151_t      opm;
 static FILE         *wav;                              /* != NULL: in WAV-Datei statt Lautsprecher */
 static uint32_t      wav_frames;
+static FILE         *vgm;                              /* != NULL: als VGM-Datei aufzeichnen      */
+static uint32_t      vgm_samples;                      /* geschriebene Wartezeit (44,1 kHz)       */
+static uint32_t      vgm_pending;                      /* noch nicht geschriebene Wartezeit       */
+static uint32_t      vgm_acc;                          /* Zehntel-Samples: 1 ms = 44,1 Samples    */
+
+//────────────────────────────────────────────────────────────────────────────────────────────────
+// VGM-Aufzeichnung: Befehl 0x54 aa dd = YM2151-Register, 0x61 nn nn = warten (Samples bei
+// 44,1 kHz, little-endian), 0x66 = Ende. Wartezeiten werden gesammelt und erst vor dem naechsten
+// Registerzugriff geschrieben.
+//────────────────────────────────────────────────────────────────────────────────────────────────
+static void vgm_flush_wait(void)
+{
+    while (vgm_pending > 0) {
+        uint32_t n = vgm_pending > 65535u ? 65535u : vgm_pending;
+        fputc(0x61, vgm);
+        fputc((int)(n & 0xFFu), vgm);
+        fputc((int)(n >> 8), vgm);
+        vgm_samples += n;
+        vgm_pending -= n;
+    }
+}
+
+static void vgm_put32(uint8_t *h, unsigned off, uint32_t v)
+{
+    h[off]     = (uint8_t)v;
+    h[off + 1] = (uint8_t)(v >> 8);
+    h[off + 2] = (uint8_t)(v >> 16);
+    h[off + 3] = (uint8_t)(v >> 24);
+}
+
+static void vgm_header(void)
+{
+    uint8_t h[0x40] = { 'V', 'g', 'm', ' ' };
+    long    size;
+
+    fseek(vgm, 0, SEEK_END);
+    size = ftell(vgm);
+    vgm_put32(h, 0x04, (uint32_t)size - 4u);           /* EOF-Offset                              */
+    vgm_put32(h, 0x08, 0x151);                         /* Version 1.51                            */
+    vgm_put32(h, 0x18, vgm_samples);                   /* Gesamtdauer in Samples                  */
+    vgm_put32(h, 0x30, YM2151_CLOCK_DEFAULT);          /* YM2151-Takt                             */
+    vgm_put32(h, 0x34, 0x40 - 0x34);                   /* Daten ab 0x40                           */
+    fseek(vgm, 0, SEEK_SET);
+    fwrite(h, sizeof(h), 1, vgm);
+}
 
 //────────────────────────────────────────────────────────────────────────────────────────────────
 // Klangfarben: je Operator in Kanalreihenfolge M1, C1, M2, C2 die Registerwerte
@@ -86,6 +134,12 @@ static const patch_t p_rumble = { (7 << 3) | 4, 0x00, { /* Feedback 7: rauer, ti
 
 static void w(uint8_t reg, uint8_t val)
 {
+    if (vgm) {
+        vgm_flush_wait();
+        fputc(0x54, vgm);
+        fputc(reg, vgm);
+        fputc(val, vgm);
+    }
     ym2151_write_reg(&opm, reg, val);
 }
 
@@ -157,6 +211,12 @@ static void play_ms(unsigned ms)
     unsigned i;
     for (i = 0; i < ms; i++) {
         tick_sweeps();
+        if (vgm) {                                     /* nur die Zeit zaehlt, kein Ton         */
+            vgm_acc     += 441;
+            vgm_pending += vgm_acc / 10;
+            vgm_acc     %= 10;
+            continue;
+        }
         ym2151_render(&opm, chunk, 48, Q9_AUDIOOUT_RATE);
         if (wav) {
             fwrite(chunk, sizeof(chunk), 1, wav);      /* Wirt little-endian wie WAV              */
@@ -342,6 +402,14 @@ int main(int argc, char **argv)
             return 1;
         }
         wav_header(0);
+    } else if (argc == 3 && argv[1][0] == '-' && argv[1][1] == '-' && argv[1][2] == 'v') {
+        static const uint8_t zero[0x40];
+        vgm = fopen(argv[2], "wb");
+        if (!vgm) {
+            printf("FAIL: %s nicht anlegbar\n", argv[2]);
+            return 1;
+        }
+        fwrite(zero, sizeof(zero), 1, vgm);            /* Kopf am Ende                            */
     } else if (q9_audioout_open(&ao, Q9_AUDIOOUT_RATE) != 0) {
         printf("FAIL: keine Tonausgabe auf diesem Wirtssystem\n");
         return 1;
@@ -368,6 +436,14 @@ int main(int argc, char **argv)
     printf("Teil 2: Effekte\n");
     effects();
 
+    if (vgm) {
+        vgm_flush_wait();
+        fputc(0x66, vgm);
+        vgm_header();
+        fclose(vgm);
+        printf("Ende: %u Samples (%.1f s) in VGM\n", (unsigned)vgm_samples, vgm_samples / 44100.0);
+        return 0;
+    }
     if (wav) {
         wav_header(wav_frames);
         fclose(wav);
@@ -382,5 +458,5 @@ int main(int argc, char **argv)
     return 0;
 }
 //────────────────────────────────────────────────────────────────────────────────────────────────
-// EOF 18_demo_ym2151.c                                                                   Ver. 0.10
+// EOF 18_demo_ym2151.c                                                                   Ver. 0.20
 //────────────────────────────────────────────────────────────────────────────────────────────────
