@@ -166,7 +166,7 @@ type      = ram
 base      = 0x08000000
 size      = 4M
 preload   = ramdisk.img    ; optional: Inhalt beim Start einspielen
-os9_color = 1              ; nur fuer den Descriptor-/init-Generator (5.20)
+q9_color = 1              ; nur fuer den Descriptor-/init-Generator (5.20)
 
 [rom0]
 type    = rom
@@ -206,9 +206,9 @@ level    = 4
 vector   = 70              ; Kanal n bekommt vector+n (70..77)
 channels = 8
 port     = 2000            ; TCP-Port am Host
-os9_names  = x1..x8        ; fuer den Generator (5.20)
-os9_driver = nettty
-os9_fm     = scf
+q9_names  = x1..x8        ; fuer den Generator (5.20)
+q9_driver = nettty
+q9_fm     = scf
 
 [eth0]
 type    = quicc
@@ -257,7 +257,7 @@ zu klären, BEVOR 5.20 auf 🟢 geht):**
    oder verwaltet der Generator einen markierten Block in Andreas' systype.d
    (`; === Q9-GENERATED BEGIN/END ===`) — wiederholbar ohne Handarbeit, fasst
    aber die bestehende Datei an?
-2. Auch das `init`-Modul? Mit `os9_color` wäre es konsequent, auch die
+2. Auch das `init`-Modul? Mit `q9_color` wäre es konsequent, auch die
    MemList-Einträge zu generieren — aber größerer Eingriff (init steckt im
    Bootfile/ROM, s. ROM-Rebuild-Drift unter "Geparkt").
 3. Wann läuft der Generator? Tendenz: Handaufruf (`tools/q9desc.py

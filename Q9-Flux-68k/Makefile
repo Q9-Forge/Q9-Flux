@@ -175,7 +175,8 @@ DEVDESC_SRC = src/kernel/devdesc.c src/kernel/devschema.c src/kernel/devreg.c \
               src/devices/framebuf/framebuf.c src/devices/clut/clut.c \
               src/devices/duart68681/duart68681.c src/devices/rtc72421/rtc72421.c \
               src/devices/timer_irq/timer_irq.c src/devices/nettty/nettty.c \
-              src/devices/remap/remap.c src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c
+              src/devices/remap/remap.c src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
+              src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c
 
 # 5.2a: Board-Speicherlogik (RAM/ROM/Remap, docs/BOARD.md) -- Q9-eigener Code, volle CFLAGS
 # wie M68KRT_SRC.
@@ -188,7 +189,8 @@ BOARD_HDR = src/kernel/q9board.h src/kernel/q9boardrun.h src/kernel/q9gdbstub.h 
             src/devices/clut/clut.h src/devices/videobridge/videobridge.h \
             src/devices/duart68681/duart68681.h src/devices/rtc72421/rtc72421.h \
             src/devices/timer_irq/timer_irq.h src/devices/nettty/nettty.h \
-            src/devices/remap/remap.h src/devices/dhf/q9_dhf.h
+            src/devices/remap/remap.h src/devices/dhf/q9_dhf.h \
+            src/devices/i82786/q9_i82786.h ../Q9-Flux-Devices/i82786/src/i82786.h ../Q9-Flux-Devices/i82786/src/i82786_regs.h
 
 # Fuenfunddreissigste Runde (2026-08-22, Andreas: "ich wollte eigentlich das man in den
 # Configurator kommt wenn man den emulator ohne parameter aufruft"): der interaktive Launcher/
@@ -352,6 +354,7 @@ test-dhf-driver: $(MUSASHI_OBJS) $(DHFDRV_MOD)
 	    src/devices/mc6845/mc6845.c src/devices/clut/clut.c \
 	    src/devices/nic/q9nic.c src/devices/framebuf/framebuf.c \
 	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
+	    src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
 	    $(MUSASHI_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_dhf_driver
 	$(BUILD)/$(PLATFORM_DIR)/test_dhf_driver
 
@@ -401,6 +404,7 @@ test-io-dispatch: $(MUSASHI_OBJS)
 	    src/devices/mc6845/mc6845.c src/devices/clut/clut.c \
 	    src/devices/nic/q9nic.c src/devices/framebuf/framebuf.c \
 	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
+	    src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
 	    $(MUSASHI_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_io_dispatch
 	$(BUILD)/$(PLATFORM_DIR)/test_io_dispatch
 

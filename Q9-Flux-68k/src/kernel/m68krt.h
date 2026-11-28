@@ -45,6 +45,7 @@
 #include "cpu_backend.h"                                /* 6.5: q9_cpu_backend_t                   */
 #include "../devices/mc6845/mc6845.h"                  /* 5.24: q9_mc6845_t                       */
 #include "../devices/framebuf/framebuf.h"              /* 5.26: q9_framebuf_t                     */
+#include "../devices/i82786/q9_i82786.h"               /* Intel A82786 Graphics Coprocessor       */
 #include "../devices/clut/clut.h"                      /* 5.29-Nachtrag: q9_clut_t                 */
 
 #define Q9_M68KRT_OK        0
@@ -176,6 +177,7 @@ void q9_m68krt_attach_mc6845(q9_mc6845_t *crtc);
 // Call:     q9_m68krt_attach_framebuf(&fb);
 //════════════════════════════════════════════════════════════════════════════════════════════════
 void q9_m68krt_attach_framebuf(q9_framebuf_t *fb);
+void q9_m68krt_attach_i82786  (q9_i82786_t *gdp);
 
 //════════════════════════════════════════════════════════════════════════════════════════════════
 // Function: q9_m68krt_attach_clut

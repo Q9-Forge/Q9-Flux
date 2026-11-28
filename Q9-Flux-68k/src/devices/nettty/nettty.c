@@ -40,7 +40,7 @@
 
 /* 5.10: 8 virtuelle Netzwerk-Terminals /x1../x8 (vorher 4x /t1../t4) — Registerlayout je Kanal
    s. nettty.h. Jeder Kanal hat seinen EIGENEN Autovektor (70..77). */
-static os9_uart_t channels[MAX_CHANNELS] = {
+static q9_uart_t channels[MAX_CHANNELS] = {
     {-1, 0, 0, 0x02, Q9_BOARD_NET_X1_BASE, 4, 70, 0, 0}, // /x1
     {-1, 0, 0, 0x02, Q9_BOARD_NET_X2_BASE, 4, 71, 0, 0}, // /x2
     {-1, 0, 0, 0x02, Q9_BOARD_NET_X3_BASE, 4, 72, 0, 0}, // /x3
@@ -52,6 +52,8 @@ static os9_uart_t channels[MAX_CHANNELS] = {
 };
 
 static int main_server_fd = -1;
+static int ai_server_fd = -1;
+static int ai_channel_idx = -1; /* wenn >=0: dieser Kanal (/x8) ist Raw-TCP fuer AI-Bridge */
 
 /* s. Kopfkommentar -- Entkopplung von Musashi. */
 static void (*g_irq_raise_fn)(int level) = NULL;
@@ -126,7 +128,7 @@ static int q9_net_ctrl_from_env(const char *var, int fallback) {
 /* Rueckgabe 1: byte_in ist echtes Nutzdatum (an OS-9 weiterreichen). Rueckgabe 0: Teil einer
    IAC-Sequenz, verschluckt -- naechstes Byte kommt im naechsten Poll-Durchlauf (recv liest ohnehin
    nur je 1 Byte pro Aufruf, s. q9_nettty_poll). */
-static int telnet_filter_byte(os9_uart_t *ch, unsigned char byte_in) {
+static int telnet_filter_byte(q9_uart_t *ch, unsigned char byte_in) {
     switch (ch->telnet_state) {
     case 0:                                            /* ST_DATA */
         if (byte_in == Q9_TELNET_IAC) { ch->telnet_state = 1; return 0; }
@@ -208,31 +210,78 @@ void q9_nettty_init(void) {
         return;
     }
     printf("[OS-9 Net] Multi-Terminal Server gestartet auf Mac-Port %d\r\n", listen_port);
+
+    /* Optionaler Raw-TCP-Kanal fuer Q9 AI-Bridge (/x8), aktiviert ueber Q9_AI_PORT */
+    {
+        const char *ai_env = getenv("Q9_AI_PORT");
+        if (ai_env != NULL && ai_env[0] != '\0') {
+            int ai_port = atoi(ai_env);
+            if (ai_port > 0 && ai_port <= 65535) {
+                ai_server_fd = socket(AF_INET, SOCK_STREAM, 0);
+                if (ai_server_fd >= 0) {
+                    setsockopt(ai_server_fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&opt, sizeof(opt));
+                    Q9_SOCK_NONBLOCK(ai_server_fd);
+                    memset(&addr, 0, sizeof(addr));
+                    addr.sin_family = AF_INET;
+                    addr.sin_addr.s_addr = INADDR_ANY;
+                    addr.sin_port = htons((uint16_t)ai_port);
+                    if (bind(ai_server_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0 &&
+                        listen(ai_server_fd, 2) == 0) {
+                        ai_channel_idx = MAX_CHANNELS - 1; /* /x8 */
+                        printf("[OS-9 Net] AI-Bridge Raw-Kanal /x%d gestartet auf Mac-Port %d\r\n",
+                               ai_channel_idx + 1, ai_port);
+                    } else {
+                        fprintf(stderr, "[OS-9 Net] WARNUNG: AI-Bridge Port %d nicht bindbar.\r\n", ai_port);
+                        Q9_SOCK_CLOSE(ai_server_fd);
+                        ai_server_fd = -1;
+                    }
+                }
+            }
+        }
+    }
 }
 
 void q9_nettty_poll(void) {
-    if (main_server_fd < 0) return;
-
-    int incoming = accept(main_server_fd, NULL, NULL);
-    if (incoming >= 0) {
-        Q9_SOCK_NONBLOCK(incoming);
-        int assigned = 0;
-        for (int i = 0; i < MAX_CHANNELS; i++) {
-            if (channels[i].client_fd < 0) {
-                channels[i].client_fd = incoming;
-                channels[i].last_was_cr = 0;
-                channels[i].telnet_state = 0;
-                send(incoming, (const char *)g_telnet_negotiate, (int)sizeof(g_telnet_negotiate), 0);
-                printf("[OS-9 Net] Gast dynamisch an /x%d uebergeben.\r\n", i + 1);
-                assigned = 1;
-                break;
+    if (main_server_fd >= 0) {
+        int incoming = accept(main_server_fd, NULL, NULL);
+        if (incoming >= 0) {
+            Q9_SOCK_NONBLOCK(incoming);
+            int assigned = 0;
+            for (int i = 0; i < MAX_CHANNELS; i++) {
+                if (i == ai_channel_idx) continue;
+                if (channels[i].client_fd < 0) {
+                    channels[i].client_fd = incoming;
+                    channels[i].last_was_cr = 0;
+                    channels[i].telnet_state = 0;
+                    send(incoming, (const char *)g_telnet_negotiate, (int)sizeof(g_telnet_negotiate), 0);
+                    printf("[OS-9 Net] Gast dynamisch an /x%d uebergeben.\r\n", i + 1);
+                    assigned = 1;
+                    break;
+                }
+            }
+            if (!assigned) {
+                send(incoming, "OS-9: All lines busy.\r\n", 23, 0);
+                Q9_SOCK_CLOSE(incoming);
             }
         }
-        if (!assigned) {
-            send(incoming, "OS-9: All lines busy.\r\n", 23, 0);
-            Q9_SOCK_CLOSE(incoming);
+    }
+
+    if (ai_server_fd >= 0 && ai_channel_idx >= 0) {
+        int ai_in = accept(ai_server_fd, NULL, NULL);
+        if (ai_in >= 0) {
+            Q9_SOCK_NONBLOCK(ai_in);
+            if (channels[ai_channel_idx].client_fd >= 0) {
+                Q9_SOCK_CLOSE(channels[ai_channel_idx].client_fd);
+            }
+            channels[ai_channel_idx].client_fd    = ai_in;
+            channels[ai_channel_idx].status      &= ~0x01;
+            channels[ai_channel_idx].last_was_cr  = 0;
+            channels[ai_channel_idx].telnet_state = 0;
+            printf("[OS-9 Net] AI-Bridge verbunden an /x%d.\r\n", ai_channel_idx + 1);
         }
     }
+
+    if (main_server_fd < 0 && ai_server_fd < 0) return;
 
     for (int i = 0; i < MAX_CHANNELS; i++) {
         if (channels[i].client_fd < 0) {
@@ -250,7 +299,12 @@ void q9_nettty_poll(void) {
         int n;
         if (!(channels[i].status & 0x01)) {
             n = (int)recv(channels[i].client_fd, (char *)&byte_in, 1, 0);
-            if (n == 1 && telnet_filter_byte(&channels[i], byte_in)) {
+            if (n == 1 && i == ai_channel_idx) {
+                /* Raw-Kanal fuer AI-Bridge: kein Telnet-Filter, kein Ctrl-Q-Disconnect, keine CR/LF-Aenderung */
+                channels[i].rx_data = byte_in;
+                channels[i].status |= 0x01;
+                raise_irq(channels[i].irq_level);
+            } else if (n == 1 && telnet_filter_byte(&channels[i], byte_in)) {
                 if (byte_in == (unsigned char)g_net_disconnect_ctrl) {
                     /* Selbst-Trennen der eigenen Verbindung (Andreas' Wunsch, s. Kommentar bei
                        g_net_disconnect_ctrl oben) -- NUR dieser eine Kanal, Rest des Emulators
@@ -264,15 +318,16 @@ void q9_nettty_poll(void) {
                     channels[i].telnet_state = 0;
                     continue;
                 }
-                if (byte_in == '\n' && channels[i].last_was_cr) {
+                if ((byte_in == '\n' || byte_in == '\0') && channels[i].last_was_cr) {
                     /* 5.16: Telnet-NVT-Normalisierung. Echte Telnet-Clients senden bei ENTER
-                       CR+LF, OS-9 kennt als klassisches serielles System nur ein einzelnes CR
-                       als Zeilenende. Ungefiltert landete das LF als erstes Byte im naechsten
-                       Login-Prompt und wurde dort als nicht druckbares Zeichen ('.') sichtbar
-                       und nicht mehr loeschbar (bestaetigt per Live-Test gegen Port 2000). */
+                       entweder CR+LF (0x0D 0x0A) oder laut RFC854 CR+NUL (0x0D 0x00). OS-9 kennt
+                       als klassisches serielles System nur ein einzelnes CR als Zeilenende.
+                       Ungefiltert landete das LF/NUL als erstes Byte im naechsten Login-Prompt
+                       und wurde dort als nicht druckbares Zeichen ('.') sichtbar. */
                     channels[i].last_was_cr = 0;
                 } else {
                     channels[i].last_was_cr = (byte_in == '\r');
+                    if (byte_in == 0x7F) byte_in = 0x08; /* macOS/Unix DEL -> OS-9 BS */
                     channels[i].rx_data = byte_in;
                     channels[i].status |= 0x01;
                     raise_irq(channels[i].irq_level);
@@ -317,20 +372,28 @@ void q9_nettty_shutdown(void)
     if (main_server_fd >= 0) {
         Q9_SOCK_CLOSE(main_server_fd);
     }
+    if (ai_server_fd >= 0) {
+        Q9_SOCK_CLOSE(ai_server_fd);
+    }
 }
 
 //────────────────────────────────────────────────────────────────────────────────────────────────
 // Function: nettty_dev_* / q9_devtype_nettty
 // Desc.:    2026-08-21: jetzt EIN devreg-Eintrag PRO KANAL (s. Kopfkommentar) -- dev->state zeigt
-//           auf genau EIN os9_uart_t-Element (statt vorher NULL + Suche ueber alle acht). Dadurch
+//           auf genau EIN q9_uart_t-Element (statt vorher NULL + Suche ueber alle acht). Dadurch
 //           kein Adressvergleich mehr noetig: der Offset relativ zu dev->base entscheidet direkt.
 //           Kein irq_vector_fn mehr noetig -- jeder Kanal traegt seinen (weiterhin festen) Vektor
 //           direkt in dev->irq_vector.
 //────────────────────────────────────────────────────────────────────────────────────────────────
 static uint8_t nettty_dev_read8(q9_device_t *dev, uint32_t addr)
 {
-    os9_uart_t *ch = (os9_uart_t *)dev->state;
+    q9_uart_t *ch = (q9_uart_t *)dev->state;
     uint32_t off = addr - dev->base;
+    /* Legacy 16-Byte-Raster (0xFFFF1010..0xFFFF108F -> /x1../x8) fuer aeltere xterms-Images */
+    if (dev->base == Q9_BOARD_NET_X1_BASE && off >= 0x10u && off < 0x90u) {
+        ch = &channels[(off - 0x10u) >> 4];
+        off &= 0x0Fu;
+    }
     if (off == 0) {
         return ch->status;
     }
@@ -346,8 +409,13 @@ static uint8_t nettty_dev_read8(q9_device_t *dev, uint32_t addr)
 
 static void nettty_dev_write8(q9_device_t *dev, uint32_t addr, uint8_t val)
 {
-    os9_uart_t *ch = (os9_uart_t *)dev->state;
+    q9_uart_t *ch = (q9_uart_t *)dev->state;
     uint32_t off = addr - dev->base;
+    /* Legacy 16-Byte-Raster (0xFFFF1010..0xFFFF108F -> /x1../x8) fuer aeltere xterms-Images */
+    if (dev->base == Q9_BOARD_NET_X1_BASE && off >= 0x10u && off < 0x90u) {
+        ch = &channels[(off - 0x10u) >> 4];
+        off &= 0x0Fu;
+    }
     if (off == 4) {
         ch->tx_data = val;
         if (ch->client_fd >= 0) {
@@ -359,7 +427,7 @@ static void nettty_dev_write8(q9_device_t *dev, uint32_t addr, uint8_t val)
 
 static int nettty_dev_irq_pending(q9_device_t *dev)
 {
-    return ((os9_uart_t *)dev->state)->status & 0x01;
+    return ((q9_uart_t *)dev->state)->status & 0x01;
 }
 
 const q9_device_vtable_t q9_devtype_nettty = {

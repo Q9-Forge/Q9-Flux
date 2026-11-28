@@ -23,7 +23,7 @@
    nicht betretbar, OS-9 durchsucht Verzeichnisse aber per Lesen -- deshalb folgt dort
    das x-Recht dem r-Recht. 0 = keine Angabe -> Voreinstellung (Datei rw-r--r--,
    Verzeichnis rwxr-xr-x). */
-static mode_t os9_attr_to_mode(unsigned attr, int is_dir) {
+static mode_t q9_attr_to_mode(unsigned attr, int is_dir) {
     mode_t m = 0;
     attr &= 0x3F;
     if (attr == 0) return is_dir ? 0755 : 0644;
@@ -441,7 +441,7 @@ int dhf_host_fs_create(dhf_host_fs_t *fs, const char *path, int flags, int mode,
         oflags |= O_RDWR;
     }
 
-    mode_t pmode = os9_attr_to_mode((unsigned)mode, 0);
+    mode_t pmode = q9_attr_to_mode((unsigned)mode, 0);
     if (flags & 0x10) oflags |= O_APPEND;   /* Append_: Schreiben immer ans Dateiende */
     int fd = open(target, oflags, pmode);
     if (fd < 0) {
@@ -712,7 +712,7 @@ int dhf_host_fs_create_at(dhf_host_fs_t *fs, int idx, const char *path, int flag
         oflags |= O_RDWR;
     }
 
-    mode_t pmode = os9_attr_to_mode((unsigned)mode, 0);
+    mode_t pmode = q9_attr_to_mode((unsigned)mode, 0);
     if (flags & 0x10) oflags |= O_APPEND;   /* Append_: Schreiben immer ans Dateiende */
     int fd = open(target, oflags, pmode);
     if (fd < 0) {
@@ -776,7 +776,7 @@ int dhf_host_fs_close(dhf_host_fs_t *fs, int handle, uint8_t *status) {
    macOS-Metadaten (.DS_Store, AppleDouble "._*"), Namen ueber 28 Zeichen (RBF-Grenze; ein
    abgeschnittener Name waere nicht mehr oeffnbar) und Namen mit Bytes >= $80 (UTF-8, z.B.
    Umlaute -- Bit 7 markiert im RBF-Eintrag das Namensende) oder Steuerzeichen. */
-static int os9_name_ok(const char *n) {
+static int q9_name_ok(const char *n) {
     size_t len = strlen(n);
     if (len == 0 || len > 28) return 0;
     if (strcmp(n, ".DS_Store") == 0 || strncmp(n, "._", 2) == 0) return 0;
@@ -791,7 +791,7 @@ static int dir_real_next(DIR *d, char *name, size_t max) {
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
         if (strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0) continue;
-        if (!os9_name_ok(de->d_name)) continue;
+        if (!q9_name_ok(de->d_name)) continue;
         strncpy(name, de->d_name, max - 1);
         name[max - 1] = '\0';
         return 1;
@@ -1416,7 +1416,7 @@ int dhf_host_fs_setattr_at(dhf_host_fs_t *fs, int handle, uint8_t attr, uint8_t 
         return -1;
     }
     /* attr==0 heisst hier wirklich "alle Rechte weg", nicht "Voreinstellung" */
-    mode_t mode = (attr & 0x3F) ? os9_attr_to_mode(attr, fs->handles[handle].is_dir) : 0;
+    mode_t mode = (attr & 0x3F) ? q9_attr_to_mode(attr, fs->handles[handle].is_dir) : 0;
     if (fs->handles[handle].is_dir && !(attr & 0x80)) {
         /* Dir-Bit entfernt: ab jetzt darf I$Delete dieses (leere) Verzeichnis loeschen */
         uint32_t slot = fs->deldir_next++ % DHF_DELDIR_SLOTS;
@@ -1522,7 +1522,7 @@ int dhf_host_fs_mkdir(dhf_host_fs_t *fs, const char *path, int mode, uint8_t *st
         return -1;
     }
 
-    mode_t pmode = os9_attr_to_mode((unsigned)mode, 1);
+    mode_t pmode = q9_attr_to_mode((unsigned)mode, 1);
     if (mkdir(target, pmode) != 0) {
         if (status) *status = errno_to_dhf(errno);
         return -1;
@@ -1613,7 +1613,7 @@ int dhf_host_fs_rename(dhf_host_fs_t *fs, const char *oldp, const char *newp, ui
 /* Ein einzelner OS-9-Dateiname (Eintrag in einem Verzeichnis) in name kopieren; Hochbit am
    letzten Zeichen (RBF-Verzeichnisformat) wird entfernt. 0 = ungueltig ('/', "."/"..",
    leer, >28 Zeichen). */
-static int os9_simple_name(const char *in, char *name, size_t max) {
+static int q9_simple_name(const char *in, char *name, size_t max) {
     if (!in) return 0;
     size_t n = 0;
     while (in[n] && n + 1 < max) {
@@ -1646,7 +1646,7 @@ int dhf_host_fs_rename_at(dhf_host_fs_t *fs, int handle, const char *oldname, co
         return -1;
     }
     char on[64], nn[64];
-    if (!os9_simple_name(oldname, on, sizeof(on)) || !os9_simple_name(newname, nn, sizeof(nn))) {
+    if (!q9_simple_name(oldname, on, sizeof(on)) || !q9_simple_name(newname, nn, sizeof(nn))) {
         if (status) *status = DHF_ERR_BAD_NAME;         /* E$BPNam */
         return -1;
     }

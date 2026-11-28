@@ -33,6 +33,15 @@
 extern const q9_device_vtable_t q9_devtype_duart68681;
 extern const q9_devdesc_t       q9_devdesc_duart68681;      /* 2026-08-21: Vtable+Schema vereint   */
 
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_duart_inject_key_b
+// Description: Push one received keyboard byte into the MC68681 DUART Channel B (/t1) RX FIFO
+//              so OS-9 window systems (via setkey /t1) receive remote Q9-Frame keyboard input.
+// Parameter:   uint8_t ch                              ASCII or VCS control key byte
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_duart_inject_key_b(uint8_t ch);
+
 /*───────────────────────────────────────────────────────────────────────────
   Diagnose (2026-09-03): THRA-Mitschrift.
 

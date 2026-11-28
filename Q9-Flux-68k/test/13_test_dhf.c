@@ -87,7 +87,7 @@ int main(void)
     /* --- CREATE hello.txt, WRITE "Hello DHF!", CLOSE --- */
     put_str(GUEST_PATH_ADDR, "hello.txt");
     set_a0(GUEST_PATH_ADDR);
-    set_d1(0644); set_d2(DHF_MODE_WRITE);
+    set_d1(0x3F); set_d2(DHF_MODE_WRITE);
     run_cmd(DHF_CMD_CREATE);
     check("CREATE hello.txt", get_status() == DHF_ERR_OK);
     uint32_t h1 = get_d0();
@@ -137,7 +137,7 @@ int main(void)
 
     /* --- MKDIR + OPENDIR/READDIR --- */
     put_str(GUEST_PATH_ADDR, "subdir");
-    set_a0(GUEST_PATH_ADDR); set_d1(0755);
+    set_a0(GUEST_PATH_ADDR); set_d1(0x3F);
     run_cmd(DHF_CMD_MKDIR);
     check("MKDIR subdir", get_status() == DHF_ERR_OK);
 
@@ -181,11 +181,16 @@ int main(void)
     run_cmd(DHF_CMD_RMDIR);
     check("RMDIR subdir", get_status() == DHF_ERR_OK);
 
-    /* --- Confinement: ".." muss abgelehnt werden --- */
+    /* --- Confinement: ".." geht OS-9-konform hoechstens bis zum Laufwerksroot --- */
     put_str(GUEST_PATH_ADDR, "../escape.txt");
-    set_a0(GUEST_PATH_ADDR); set_d1(0644); set_d2(DHF_MODE_WRITE);
+    set_a0(GUEST_PATH_ADDR); set_d1(0x3F); set_d2(DHF_MODE_WRITE);
     run_cmd(DHF_CMD_CREATE);
-    check("CREATE mit \"..\" wird abgelehnt", get_status() != DHF_ERR_OK);
+    {
+        char expected[512];
+        snprintf(expected, sizeof(expected), "%s/escape.txt", tmpdir);
+        check("CREATE mit '..' bleibt im Laufwerksroot",
+              get_status() == DHF_ERR_OK && access(expected, F_OK) == 0);
+    }
 
     printf("\n%s\n", g_total_fail == 0 ? "ALLE TESTS BESTANDEN" : "TESTS FEHLGESCHLAGEN");
 

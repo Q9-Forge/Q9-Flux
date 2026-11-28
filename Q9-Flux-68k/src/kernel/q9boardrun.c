@@ -54,6 +54,7 @@
 #include "../devices/nic/q9nic.h"
 #include "../devices/mc6845/mc6845.h"                  /* 5.24: MC6845-CRT-Controller             */
 #include "../devices/framebuf/framebuf.h"              /* 5.26: VRAM-Geraet                       */
+#include "../devices/i82786/q9_i82786.h"               /* Intel A82786 Graphics Coprocessor       */
 #include "../devices/videobridge/videobridge.h"        /* 5.27: Host-Video-Bridge                  */
 #include "devreg.h"
 #include "boardcfg.h"
@@ -77,6 +78,7 @@ static uint32_t board_ram_bytes = BOARD_RAM_DEFAULT;
 static uint8_t *board_ram;                        /* board_ram_bytes, s. o. */
 static uint8_t board_rom[BOARD_ROM_MAX];
 static uint8_t board_vram[Q9_FRAMEBUF_MAX_SIZE];       /* 5.26: VRAM-Backing, s. framebuf.h        */
+static uint8_t board_gdp_vram[Q9_I82786_DEFAULT_VRAM_SIZE]; /* Intel A82786 VRAM (2 MB static)     */
 
 volatile int q9_dbg_dump_requested = 0;                /* s. q9boardrun.h */
 volatile int q9_dbg_resume_requested = 0;
@@ -416,17 +418,53 @@ static void dbg_dump_q9kernel_extras(q9_board_t *b, FILE *f)
 
     {   /* F$Fork scratch fields: distinguish a failed lookup/allocation from
            a child that was created but never reached its entry point. */
-        fprintf(f, "F$Fork-Trace: type=%08x addmem=%08x params=%08x paths=%08x prio=%08x name=%08x param=%08x child=%08x error=%08x success=%08x\n",
+        uint32_t name_ptr = q9_board_read32(b, 0x128cu);
+        uint32_t flink_a0 = q9_board_read32(b, 0x15414cu);
+        char name_str[32] = "";
+        char flink_str[32] = "";
+        if (name_ptr && name_ptr < 0x1000000u) {
+            uint32_t ni;
+            for (ni = 0; ni < 31u; ni++) {
+                uint8_t c = q9_board_read8(b, name_ptr + ni);
+                if (c < 0x20u || c > 0x7eu) break;
+                name_str[ni] = (char)c; name_str[ni+1] = 0;
+            }
+        }
+        if (flink_a0 && flink_a0 < 0x1000000u) {
+            uint32_t ni;
+            for (ni = 0; ni < 31u; ni++) {
+                uint8_t c = q9_board_read8(b, flink_a0 + ni);
+                if (c < 0x20u || c > 0x7eu) break;
+                flink_str[ni] = (char)c; flink_str[ni+1] = 0;
+            }
+        }
+        fprintf(f, "F$Fork-Trace: type=%08x addmem=%08x params=%08x paths=%08x prio=%08x name=%08x (\"%s\") param=%08x child=%08x error=%08x success=%08x\n",
                 (unsigned)q9_board_read32(b, 0x1278u),
                 (unsigned)q9_board_read32(b, 0x127cu),
                 (unsigned)q9_board_read32(b, 0x1280u),
                 (unsigned)q9_board_read32(b, 0x1284u),
                 (unsigned)q9_board_read32(b, 0x1288u),
-                (unsigned)q9_board_read32(b, 0x128cu),
+                (unsigned)name_ptr,
+                name_str,
                 (unsigned)q9_board_read32(b, 0x1290u),
                 (unsigned)q9_board_read32(b, 0x1294u),
                 (unsigned)q9_board_read32(b, 0x1298u),
                 (unsigned)q9_board_read32(b, 0x129cu));
+        fprintf(f, "F$Link-Name:  a0=%08x (\"%s\")\n", (unsigned)flink_a0, flink_str);
+        if (flink_a0 >= 16u) {
+            uint32_t base = flink_a0 - 16u;
+            uint32_t di;
+            fprintf(f, "  Mem around F$Link a0 (%08x):\n   ", (unsigned)base);
+            for (di = 0; di < 32u; di++) fprintf(f, " %02x", q9_board_read8(b, base + di));
+            fputc('\n', f);
+        }
+        if (name_ptr >= 16u) {
+            uint32_t base = name_ptr - 16u;
+            uint32_t di;
+            fprintf(f, "  Mem around F$Fork a0 (%08x):\n   ", (unsigned)base);
+            for (di = 0; di < 32u; di++) fprintf(f, " %02x", q9_board_read8(b, base + di));
+            fputc('\n', f);
+        }
     }
 
     {   /* F$Chain scratch: zeigt den Aufbau des neuen Prozessblocks und die
@@ -565,7 +603,7 @@ static void dbg_dump_q9kernel_extras(q9_board_t *b, FILE *f)
 
         fprintf(f, "Treiber-Statik V_STAT=%08x:\n", (unsigned)vstat);
         if (vstat) {
-            for (r = 0; r < 0x90u; r += 16u) {
+            for (r = 0; r < 0x140u; r += 16u) {
                 unsigned c;
                 fprintf(f, "  +%02x:", (unsigned)r);
                 for (c = 0; c < 16u; c++) {
@@ -1108,6 +1146,19 @@ static void dbg_dump_kernel_globals(q9_board_t *b, q9_cpu_type_t cpu_type)
         fprintf(f, "  RX-FIFO: count=%u head=%u tail=%u overflow=%u\n",
                 (unsigned)b->uart_rx_count, (unsigned)b->uart_rx_head,
                 (unsigned)b->uart_rx_tail, (unsigned)b->uart_rx_overflow);
+        {
+            extern uint8_t  q9_dbg_rhra_log[];
+            extern uint32_t q9_dbg_rhra_pc[];
+            extern uint32_t q9_dbg_rhra_count;
+            uint32_t rk, rstart = (q9_dbg_rhra_count > 32u) ? (q9_dbg_rhra_count - 32u) : 0u;
+            fprintf(f, "  RHRA reads: %u gesamt. Letzte %u:\n", (unsigned)q9_dbg_rhra_count, (unsigned)(q9_dbg_rhra_count - rstart));
+            for (rk = rstart; rk < q9_dbg_rhra_count && rk < 512u; rk++) {
+                fprintf(f, "    [%3u] ch=0x%02x ('%c') pc=0x%08x\n",
+                        (unsigned)rk, (unsigned)q9_dbg_rhra_log[rk],
+                        (q9_dbg_rhra_log[rk] >= 32 && q9_dbg_rhra_log[rk] < 127) ? q9_dbg_rhra_log[rk] : '.',
+                        (unsigned)q9_dbg_rhra_pc[rk]);
+            }
+        }
         fputs("  Polling-Tabelle (belegte Eintraege):\n", f);
         for (i = 0; i < 16u; i++) {
             uint32_t e   = 0x1500u + i * 20u;
@@ -1678,6 +1729,7 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
     static q9_nic_t nic;                           /* 5.11: QUICC-Ethernet (SCC1)            */
     static q9_mc6845_t crtc;                           /* 5.24: MC6845-CRT-Controller             */
     static q9_framebuf_t fb;                            /* 5.26: VRAM-Geraet                       */
+    static q9_i82786_t   gdp;                           /* Intel A82786 Graphics Coprocessor       */
     static q9_clut_t  clut;                             /* 5.29-Nachtrag: CLUT-Geraet               */
     static q9_videobridge_t videobridge;                /* 5.27: Host-Video-Bridge                  */
     static q9_cf_t    cf_extra[Q9_CFG_MAX_CF];
@@ -1835,6 +1887,8 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
     q9_m68krt_attach_framebuf(&fb);                     /* 5.26: VRAM-Fenster $FD000000           */
     q9_clut_init(&clut);                                /* 5.29-Nachtrag: CLUT, Identitaets-Graustufe */
     q9_m68krt_attach_clut(&clut);                       /* 5.29-Nachtrag: CLUT-Fenster $FFFFA010  */
+    q9_i82786_init(&gdp, board_gdp_vram, sizeof(board_gdp_vram));
+    q9_m68krt_attach_i82786(&gdp);                      /* Intel A82786 Fenster $FC000000         */
 
     /* 5.18-Fortsetzung: NACH allen attach_*-Aufrufen, VOR dem ersten CPU-Zyklus -- prueft die
        vollstaendige Registry auf echte Adressueberlappungen (s. Funktionskommentar oben). */
@@ -1854,6 +1908,8 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
             fprintf(stderr, "q9board: Q9-Frame-Video-Bridge (TCP %u/UDP %u) konnte nicht gestartet werden -- "
                              "Emulation laeuft trotzdem weiter (rein additiver Host-Dienst).\r\n",
                     vb_tcp_port, vb_udp_port);
+        } else {
+            q9_videobridge_attach_i82786(&videobridge, &gdp);
         }
     }
     cpu.reset(cpu.ctx);                                 /* Reset-Vektoren kommen aus dem ROM      */

@@ -12,13 +12,13 @@ q9disk.img
 
 # Compact-Flash-Testimage (5.2c, lazy erzeugt von q9_board_cf_attach)
 board_cf_test.img
-cb030_cf_test.img
+board_cf_test.img
 
 # Compact-Flash-Multi-Sektor-Testimage (5.5a)
 board_cf_multi_test.img
 board_cf_rbf256_test.img
-cb030_cf_multi_test.img
-cb030_cf_rbf256_test.img
+board_cf_multi_test.img
+board_cf_rbf256_test.img
 
 # Boot-Betrieb (5.3): CF-Image des Runners + lokale Boot-ROM-Images
 # (das Original-Boot-ROM ist proprietaer und darf NIE ins Repository,
@@ -27,8 +27,8 @@ cb030_cf_rbf256_test.img
 #  vorhandene Dateien weiterhin ignoriert werden.
 board_cf.img
 boardrom*.bin
-cb030_cf.img
-cb030rom*.bin
+board_cf.img
+boardrom*.bin
 *.rom
 local_images/
 .archive/

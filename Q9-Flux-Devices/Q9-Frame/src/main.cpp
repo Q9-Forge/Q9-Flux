@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <math.h>
+#include <signal.h>
 #include <time.h>
 #include <sys/time.h>
 #include "net.h"
@@ -25,8 +26,8 @@ const char* TITLE_FONT_PATH = "/System/Library/Fonts/Supplemental/Skia.ttf";
 const char* PLACEHOLDER_IMAGE_PATH = "placeholder.png";
 
 enum ConnState { STATE_DISCONNECTED, STATE_CONNECTING, STATE_CONNECTED, STATE_ERROR };
-enum ButtonId { BTN_CONNECT, BTN_DISCONNECT, BTN_ZOOM, BTN_SHOT, BTN_COUNT };
-const char* BUTTON_LABELS[BTN_COUNT] = {"Connect", "Disconnect", "2x Zoom", "Screenshot"};
+enum ButtonId { BTN_CONNECT, BTN_DISCONNECT, BTN_ZOOM, BTN_SHOT, BTN_FULLSCREEN, BTN_COUNT };
+const char* BUTTON_LABELS[BTN_COUNT] = {"Connect", "Disconnect", "2x Zoom", "Screenshot", "Fullscreen (Cmd+F)"};
 
 static void fill_circle(SDL_Renderer* ren, int cx, int cy, int r) {
     for (int dy = -r; dy <= r; ++dy) {
@@ -104,6 +105,22 @@ static void draw_toolbar(SDL_Renderer* ren, int win_w, SDL_Rect buttons[], ConnS
     SDL_RenderFillRect(ren, &buttons[BTN_SHOT]);
     SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
     fill_circle(ren, buttons[BTN_SHOT].x + 14, buttons[BTN_SHOT].y + 14, 7);
+
+    // Fullscreen: dunkeltuerkis, weisse Ecken (Vollbild-Symbol)
+    SDL_SetRenderDrawColor(ren, 60, 120, 130, 255);
+    SDL_RenderFillRect(ren, &buttons[BTN_FULLSCREEN]);
+    SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
+    {
+        int bx = buttons[BTN_FULLSCREEN].x, by = buttons[BTN_FULLSCREEN].y;
+        SDL_Rect c1 = {bx + 5,  by + 5,  6, 2}, c2 = {bx + 5,  by + 5,  2, 6};
+        SDL_Rect c3 = {bx + 17, by + 5,  6, 2}, c4 = {bx + 21, by + 5,  2, 6};
+        SDL_Rect c5 = {bx + 5,  by + 21, 6, 2}, c6 = {bx + 5,  by + 17, 2, 6};
+        SDL_Rect c7 = {bx + 17, by + 21, 6, 2}, c8 = {bx + 21, by + 17, 2, 6};
+        SDL_RenderFillRect(ren, &c1); SDL_RenderFillRect(ren, &c2);
+        SDL_RenderFillRect(ren, &c3); SDL_RenderFillRect(ren, &c4);
+        SDL_RenderFillRect(ren, &c5); SDL_RenderFillRect(ren, &c6);
+        SDL_RenderFillRect(ren, &c7); SDL_RenderFillRect(ren, &c8);
+    }
 }
 
 // Großes "Q9"-Platzhalterbild, solange nicht verbunden ist.
@@ -271,15 +288,65 @@ static void take_screenshot(SDL_Renderer* ren, int w, int h) {
     SDL_FreeSurface(surf);
 }
 
+static void send_mouse_event(int sock, uint16_t x, uint16_t y, uint8_t buttons, uint8_t flags) {
+    if (sock < 0) return;
+    static uint32_t mouse_seq = 100;
+    uint8_t pkt[sizeof(struct Q9MsgHeader) + sizeof(struct Q9MouseEventWire)];
+    struct Q9MsgHeader hdr;
+    struct Q9MouseEventWire ev;
+    memcpy(hdr.magic, Q9_MAGIC, 4);
+    hdr.version  = htons(Q9_PROTO_VERSION);
+    hdr.type     = htons(Q9_MOUSE_EVENT);
+    hdr.length   = htonl(sizeof(ev));
+    hdr.sequence = htonl(mouse_seq++);
+    ev.x       = htons(x);
+    ev.y       = htons(y);
+    ev.buttons = buttons;
+    ev.flags   = flags;
+    memcpy(pkt, &hdr, sizeof(hdr));
+    memcpy(pkt + sizeof(hdr), &ev, sizeof(ev));
+    (void)write(sock, pkt, sizeof(pkt));
+}
+
+static void send_key_event(int sock, uint8_t ch) {
+    if (sock < 0) return;
+    static uint32_t key_seq = 10000;
+    uint8_t pkt[sizeof(struct Q9MsgHeader) + sizeof(struct Q9KeyEventWire)];
+    struct Q9MsgHeader hdr;
+    struct Q9KeyEventWire ev;
+    memcpy(hdr.magic, Q9_MAGIC, 4);
+    hdr.version  = htons(Q9_PROTO_VERSION);
+    hdr.type     = htons(Q9_KEY_EVENT);
+    hdr.length   = htonl(sizeof(ev));
+    hdr.sequence = htonl(key_seq++);
+    ev.ch       = ch;
+    ev.flags    = 0;
+    ev.reserved = 0;
+    memcpy(pkt, &hdr, sizeof(hdr));
+    memcpy(pkt + sizeof(hdr), &ev, sizeof(ev));
+    (void)write(sock, pkt, sizeof(pkt));
+}
+
 // UDP-Scan + Verbindung + Handshake. Blockiert bis zu ~2s (UDP-Scan-Timeout).
 // Bei indizierten Modi erwartet der Handshake zusaetzlich eine PALETTE-Nachricht
 // zwischen VIDEO_INFO und FRAME_FULL.
 static bool try_connect(int* sock_out, Q9VideoInfo* info_out, Q9Framebuffer* fb_out, Q9ClutEntry* clut_out,
                          char* host_out, size_t host_out_size, int* port_out) {
     struct Q9EmuInfo results[8];
-    int n = udp_scan(results, 8);
-    if (n <= 0) { printf("No emulator found.\n"); return false; }
-    printf("Found emulator: %s (%s:%d)\n", results[0].name, results[0].host, results[0].port);
+    const char* env_host = getenv("Q9_FRAME_HOST");
+    const char* env_port = getenv("Q9_FRAME_PORT");
+    if (env_host && env_host[0] && env_port && env_port[0]) {
+        strncpy(results[0].name, "Q9Flux", sizeof(results[0].name) - 1);
+        results[0].name[sizeof(results[0].name) - 1] = 0;
+        strncpy(results[0].host, env_host, sizeof(results[0].host) - 1);
+        results[0].host[sizeof(results[0].host) - 1] = 0;
+        results[0].port = atoi(env_port);
+        printf("Direct connect override: %s:%d\n", results[0].host, results[0].port);
+    } else {
+        int n = udp_scan(results, 8);
+        if (n <= 0) { printf("No emulator found.\n"); return false; }
+        printf("Found emulator: %s (%s:%d)\n", results[0].name, results[0].host, results[0].port);
+    }
     int sock = tcp_connect(results[0].host, results[0].port);
     if (sock < 0) { printf("Connection failed.\n"); return false; }
     if (send_hello(sock) != 0) { printf("HELLO failed.\n"); close(sock); return false; }
@@ -320,15 +387,18 @@ static bool try_connect(int* sock_out, Q9VideoInfo* info_out, Q9Framebuffer* fb_
 }
 
 int main(int argc, char* argv[]) {
+    signal(SIGPIPE, SIG_IGN);
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "SDL_Init Error: %s\n", SDL_GetError());
         return 1;
     }
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); // Nearest-Neighbor beim Skalieren
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0"); // Nearest-Neighbor fuer knackscharfe 1:1 Darstellung
+    SDL_StartTextInput();
 
     SDL_Window* win = SDL_CreateWindow("Q9 Frame", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                        DEFAULT_W, DEFAULT_H + TOOLBAR_HEIGHT + STATUS_HEIGHT, SDL_WINDOW_SHOWN);
+                                        DEFAULT_W, DEFAULT_H + TOOLBAR_HEIGHT + STATUS_HEIGHT,
+                                        SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
     if (!win) { fprintf(stderr, "SDL_CreateWindow Error: %s\n", SDL_GetError()); SDL_Quit(); return 1; }
     SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!ren) { fprintf(stderr, "SDL_CreateRenderer Error: %s\n", SDL_GetError()); SDL_DestroyWindow(win); SDL_Quit(); return 1; }
@@ -353,7 +423,7 @@ int main(int argc, char* argv[]) {
     TTF_Font* font = NULL;
     TTF_Font* title_font = NULL;    // grosser Font fuer den "Q9 Frame"-Platzhalter-Titel
     TTF_Font* subtitle_font = NULL; // mittlerer Font fuer den Untertitel darunter
-    SDL_Texture* label_tex[BTN_COUNT] = {NULL, NULL, NULL, NULL};
+    SDL_Texture* label_tex[BTN_COUNT] = {NULL};
     int label_w[BTN_COUNT] = {0}, label_h[BTN_COUNT] = {0};
     if (TTF_Init() == 0) {
         font = TTF_OpenFont(TOOLTIP_FONT_PATH, 13);
@@ -385,12 +455,34 @@ int main(int argc, char* argv[]) {
     SDL_Texture* tex = NULL;
     uint8_t* pixels = NULL;
     bool zoom2x = false;
+    bool fullscreen = false;
     int video_w = DEFAULT_W, video_h = DEFAULT_H;
     char connected_host[128] = "";
     int connected_port = 0;
 
     auto apply_window_size = [&]() {
-        SDL_SetWindowSize(win, video_w * (zoom2x ? 2 : 1), video_h * (zoom2x ? 2 : 1) + TOOLBAR_HEIGHT + STATUS_HEIGHT);
+        if (fullscreen) return;
+        int w = (video_w > 0 ? video_w : DEFAULT_W) * (zoom2x ? 2 : 1);
+        int h = (video_h > 0 ? video_h : DEFAULT_H) * (zoom2x ? 2 : 1) + TOOLBAR_HEIGHT + STATUS_HEIGHT;
+        SDL_Rect bounds;
+        if (SDL_GetDisplayUsableBounds(0, &bounds) == 0) {
+            if (w > bounds.w) w = bounds.w;
+            if (h > bounds.h) h = bounds.h;
+        }
+        SDL_SetWindowSize(win, w, h);
+    };
+
+    auto get_video_area = [&]() -> SDL_Rect {
+        int ww, wh;
+        SDL_GetWindowSize(win, &ww, &wh);
+        if (fullscreen) return {0, 0, ww, wh};
+        return {0, TOOLBAR_HEIGHT, ww, wh - TOOLBAR_HEIGHT - STATUS_HEIGHT};
+    };
+
+    auto toggle_fullscreen = [&]() {
+        fullscreen = !fullscreen;
+        SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+        if (!fullscreen) apply_window_size();
     };
 
     auto do_disconnect = [&]() {
@@ -407,6 +499,10 @@ int main(int argc, char* argv[]) {
     struct timeval last_probe;
     gettimeofday(&last_probe, NULL);
 
+    bool hw_csr_enabled = false;
+    uint16_t hw_csr_x = 0, hw_csr_y = 0, hw_csr_mode = 0;
+    uint16_t hw_csr_pat[16] = {0};
+
     auto render_frame = [&]() {
         int ww, wh;
         SDL_GetWindowSize(win, &ww, &wh);
@@ -415,10 +511,52 @@ int main(int argc, char* argv[]) {
 
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
-        draw_toolbar(ren, ww, buttons, state, zoom2x, server_available);
-        SDL_Rect video_area = {0, TOOLBAR_HEIGHT, ww, wh - TOOLBAR_HEIGHT - STATUS_HEIGHT};
+        if (!fullscreen) draw_toolbar(ren, ww, buttons, state, zoom2x, server_available);
+        SDL_Rect video_area = get_video_area();
+        bool in_video = (state == STATE_CONNECTED && hw_csr_enabled &&
+                         mx >= video_area.x && mx < video_area.x + video_area.w &&
+                         my >= video_area.y && my < video_area.y + video_area.h);
+        SDL_ShowCursor(in_video ? SDL_DISABLE : SDL_ENABLE);
         if (state == STATE_CONNECTED && tex) {
             SDL_RenderCopy(ren, tex, NULL, &video_area);
+            if (hw_csr_enabled && info.width > 0 && info.height > 0 && video_area.w > 0 && video_area.h > 0) {
+                double sx = (double)video_area.w / (double)info.width;
+                double sy = (double)video_area.h / (double)info.height;
+                int pw = sx >= 1.0 ? (int)ceil(sx) : 1;
+                int ph = sy >= 1.0 ? (int)ceil(sy) : 1;
+                uint8_t cidx = (uint8_t)(hw_csr_mode & 0xFFu);
+                bool csr_xor = (hw_csr_mode & 0x1000u) != 0;
+                auto draw_csr_px = [&](int fx, int fy) {
+                    if (fx < 0 || fy < 0 || fx >= (int)info.width || fy >= (int)info.height) return;
+                    uint8_t out_idx = cidx;
+                    if (csr_xor && fb.data) {
+                        out_idx = fb.data[(size_t)fy * info.width + (size_t)fx] ^ cidx;
+                    }
+                    SDL_SetRenderDrawColor(ren, clut[out_idx].r, clut[out_idx].g, clut[out_idx].b, 255);
+                    SDL_Rect px = {video_area.x + (int)((double)fx * sx),
+                                   video_area.y + (int)((double)fy * sy),
+                                   pw, ph};
+                    SDL_RenderFillRect(ren, &px);
+                };
+                if (hw_csr_mode & 0x4000u) {
+                    /* Crosshair cursor */
+                    SDL_SetRenderDrawColor(ren, clut[cidx].r, clut[cidx].g, clut[cidx].b, 255);
+                    SDL_Rect hline = {video_area.x, video_area.y + (int)((double)hw_csr_y * sy), video_area.w, ph};
+                    SDL_Rect vline = {video_area.x + (int)((double)hw_csr_x * sx), video_area.y, pw, video_area.h};
+                    SDL_RenderFillRect(ren, &hline);
+                    SDL_RenderFillRect(ren, &vline);
+                } else {
+                    int dim = (hw_csr_mode & 0x8000u) ? 16 : 8;
+                    for (int cy = 0; cy < dim; ++cy) {
+                        uint16_t bits = hw_csr_pat[cy];
+                        for (int cx = 0; cx < dim; ++cx) {
+                            if (bits & (uint16_t)(0x8000u >> cx)) {
+                                draw_csr_px((int)hw_csr_x + cx, (int)hw_csr_y + cy);
+                            }
+                        }
+                    }
+                }
+            }
         } else if (state == STATE_CONNECTING) {
             SDL_SetRenderDrawColor(ren, 220, 180, 40, 255);
             SDL_RenderFillRect(ren, &video_area);
@@ -434,8 +572,8 @@ int main(int argc, char* argv[]) {
             draw_placeholder(ren, video_area);
         }
 
-        // Statuszeile: Verbindung, Modus, Aufloesung, Cursor-Position im Videobereich.
-        // Q9-Frame-Gruen, damit sie sich vom meist dunklen Bildschirminhalt abhebt.
+        // Statuszeile + Tooltips nur im Fenstermodus
+        if (!fullscreen) {
         SDL_Rect status_bar = {0, wh - STATUS_HEIGHT, ww, STATUS_HEIGHT};
         SDL_SetRenderDrawColor(ren, 70, 160, 70, 255);
         SDL_RenderFillRect(ren, &status_bar);
@@ -481,11 +619,14 @@ int main(int argc, char* argv[]) {
                 break;
             }
         }
+        } // !fullscreen
 
         SDL_RenderPresent(ren);
     };
 
     bool running = true;
+    uint8_t mouse_buttons = 0;
+    int last_sent_mx = -1, last_sent_my = -1;
     SDL_Event e;
     while (running) {
         if (state != STATE_CONNECTED) {
@@ -499,12 +640,13 @@ int main(int argc, char* argv[]) {
             }
         }
         if (state == STATE_CONNECTED) {
-            fd_set fds;
-            FD_ZERO(&fds);
-            FD_SET(sock, &fds);
-            struct timeval tv = {0, 20000}; // 20ms
-            int sel = select(sock+1, &fds, 0, 0, &tv);
-            if (sel > 0 && FD_ISSET(sock, &fds)) {
+            for (int pkt_i = 0; pkt_i < 16 && state == STATE_CONNECTED; ++pkt_i) {
+                fd_set fds;
+                FD_ZERO(&fds);
+                FD_SET(sock, &fds);
+                struct timeval tv = {0, pkt_i == 0 ? 10000 : 0}; // 10ms first, then non-blocking drain
+                int sel = select(sock+1, &fds, 0, 0, &tv);
+                if (!(sel > 0 && FD_ISSET(sock, &fds))) break;
                 struct Q9MsgHeader uhdr;
                 if (recv_msg_header(sock, &uhdr) == 0 && uhdr.type == Q9_FRAME_UPDATE) {
                     Q9DirtyRectHeader rect;
@@ -535,6 +677,31 @@ int main(int argc, char* argv[]) {
                     SDL_Rect sdl_rect = {rect.x, rect.y, rect.w, rect.h};
                     SDL_UpdateTexture(tex, &sdl_rect, rect_pixels, rect.w * 4);
                     free(rect_pixels);
+                } else if (uhdr.type == Q9_CURSOR_SHAPE) {
+                    Q9CursorShapeWire wire;
+                    size_t got = 0;
+                    while (got < sizeof(wire)) {
+                        ssize_t rn = read(sock, (uint8_t*)&wire + got, sizeof(wire) - got);
+                        if (rn <= 0) break;
+                        got += rn;
+                    }
+                    if (got == sizeof(wire)) {
+                        hw_csr_mode = ntohs(wire.mode);
+                        for (int ci = 0; ci < 16; ++ci) hw_csr_pat[ci] = ntohs(wire.pattern[ci]);
+                    }
+                } else if (uhdr.type == Q9_CURSOR_POS) {
+                    Q9CursorPosWire wire;
+                    size_t got = 0;
+                    while (got < sizeof(wire)) {
+                        ssize_t rn = read(sock, (uint8_t*)&wire + got, sizeof(wire) - got);
+                        if (rn <= 0) break;
+                        got += rn;
+                    }
+                    if (got == sizeof(wire)) {
+                        hw_csr_x       = ntohs(wire.x);
+                        hw_csr_y       = ntohs(wire.y);
+                        hw_csr_enabled = (wire.enabled != 0);
+                    }
                 } else if (uhdr.type == Q9_VIDEO_INFO) {
                     // Live-Moduswechsel: Server sendet neues VIDEO_INFO (+PALETTE)
                     // + FRAME_FULL mitten in der Verbindung, statt die Verbindung
@@ -589,6 +756,87 @@ int main(int argc, char* argv[]) {
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) {
                 running = false;
+            } else if (e.type == SDL_KEYDOWN &&
+                       (e.key.keysym.sym == SDLK_F11 ||
+                        ((e.key.keysym.mod & KMOD_GUI) && e.key.keysym.sym == SDLK_f))) {
+                toggle_fullscreen();
+            } else if (e.type == SDL_TEXTINPUT && state == STATE_CONNECTED && sock >= 0) {
+                for (const char* p = e.text.text; *p; ++p) {
+                    unsigned char c = (unsigned char)*p;
+                    if (c >= 0x20 && c <= 0x7E) {
+                        send_key_event(sock, c);
+                    }
+                }
+            } else if (e.type == SDL_KEYDOWN && state == STATE_CONNECTED && sock >= 0) {
+                SDL_Keycode sym = e.key.keysym.sym;
+                SDL_Keymod  mod = (SDL_Keymod)e.key.keysym.mod;
+                uint8_t ch = 0;
+                if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) ch = 0x0D;
+                else if (sym == SDLK_BACKSPACE) ch = 0x08;
+                else if (sym == SDLK_TAB)       ch = 0x09;
+                else if (sym == SDLK_ESCAPE)    ch = 0x1B;
+                else if (sym == SDLK_UP)        ch = 0x10;
+                else if (sym == SDLK_DOWN)      ch = 0x0E;
+                else if (sym == SDLK_RIGHT)     ch = 0x06;
+                else if (sym == SDLK_LEFT)      ch = 0x02;
+                else if (sym == SDLK_HOME)      ch = 0x01;
+                else if (sym == SDLK_END)       ch = 0x05;
+                else if (sym == SDLK_DELETE)    ch = 0x04;
+                else if (sym == SDLK_PAGEUP)    ch = 0x1A;
+                else if (sym == SDLK_PAGEDOWN)  ch = 0x16;
+                else if ((mod & KMOD_CTRL) && sym >= SDLK_a && sym <= SDLK_z) {
+                    ch = (uint8_t)(sym - SDLK_a + 1);
+                }
+                if (ch != 0) {
+                    send_key_event(sock, ch);
+                }
+            } else if (e.type == SDL_MOUSEMOTION && state == STATE_CONNECTED && sock >= 0) {
+                SDL_Rect va = get_video_area();
+                if (va.w > 0 && va.h > 0 &&
+                    e.motion.x >= va.x && e.motion.x < va.x + va.w &&
+                    e.motion.y >= va.y && e.motion.y < va.y + va.h) {
+                    int vx = (int)((int64_t)(e.motion.x - va.x) * info.width / va.w);
+                    int vy = (int)((int64_t)(e.motion.y - va.y) * info.height / va.h);
+                    if (vy <= 3) vy = 0; // Snap top 4px edge to Y=0 for VCS toolbox menu bar
+                    if (vx != last_sent_mx || vy != last_sent_my) {
+                        last_sent_mx = vx;
+                        last_sent_my = vy;
+                        send_mouse_event(sock, (uint16_t)vx, (uint16_t)vy, mouse_buttons, 0);
+                    }
+                }
+            } else if ((e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) &&
+                       state == STATE_CONNECTED && sock >= 0 &&
+                       (fullscreen || e.button.y >= TOOLBAR_HEIGHT)) {
+                SDL_Rect va = get_video_area();
+                int vx = (va.w > 0) ? (int)((int64_t)(e.button.x - va.x) * info.width / va.w) : 0;
+                int vy = (va.h > 0) ? (int)((int64_t)(e.button.y - va.y) * info.height / va.h) : 0;
+                if (vy >= 0 && vy <= 3) vy = 0; // Snap top 4px edge to Y=0 for VCS toolbox menu bar
+                uint8_t bit = 0;
+                if (e.button.button == SDL_BUTTON_LEFT) bit = 1;
+                else if (e.button.button == SDL_BUTTON_MIDDLE) bit = 2;
+                else if (e.button.button == SDL_BUTTON_RIGHT) bit = 4;
+                if (bit != 0) {
+                    if (e.type == SDL_MOUSEBUTTONDOWN) mouse_buttons |= bit;
+                    else mouse_buttons &= (uint8_t)~bit;
+                    if (vx < 0) vx = 0;
+                    if (vy < 0) vy = 0;
+                    if (vx >= info.width) vx = info.width - 1;
+                    if (vy >= info.height) vy = info.height - 1;
+                    last_sent_mx = vx;
+                    last_sent_my = vy;
+                    send_mouse_event(sock, (uint16_t)vx, (uint16_t)vy, mouse_buttons, 0);
+                }
+            } else if (e.type == SDL_MOUSEBUTTONUP && state == STATE_CONNECTED && sock >= 0) {
+                uint8_t bit = 0;
+                if (e.button.button == SDL_BUTTON_LEFT) bit = 1;
+                else if (e.button.button == SDL_BUTTON_MIDDLE) bit = 2;
+                else if (e.button.button == SDL_BUTTON_RIGHT) bit = 4;
+                if (bit != 0 && (mouse_buttons & bit)) {
+                    mouse_buttons &= (uint8_t)~bit;
+                    uint16_t sx = (uint16_t)(last_sent_mx >= 0 ? last_sent_mx : 0);
+                    uint16_t sy = (uint16_t)(last_sent_my >= 0 ? last_sent_my : 0);
+                    send_mouse_event(sock, sx, sy, mouse_buttons, 0);
+                }
             } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
                 SDL_Point p = {e.button.x, e.button.y};
                 if (SDL_PointInRect(&p, &buttons[BTN_CONNECT]) && state != STATE_CONNECTED && state != STATE_CONNECTING) {
@@ -625,6 +873,8 @@ int main(int argc, char* argv[]) {
                     int ww, wh;
                     SDL_GetWindowSize(win, &ww, &wh);
                     take_screenshot(ren, ww, wh);
+                } else if (SDL_PointInRect(&p, &buttons[BTN_FULLSCREEN])) {
+                    toggle_fullscreen();
                 }
             }
         }

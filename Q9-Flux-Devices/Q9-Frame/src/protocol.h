@@ -14,7 +14,36 @@ enum Q9MsgType {
     Q9_PING = 6,
     Q9_PONG = 7,
     Q9_ERROR = 8,
-    Q9_PALETTE = 9
+    Q9_PALETTE = 9,
+    Q9_CURSOR_SHAPE = 10,
+    Q9_CURSOR_POS = 11,
+    Q9_MOUSE_EVENT = 12,
+    Q9_KEY_EVENT = 13
+};
+
+struct Q9CursorShapeWire {
+    uint16_t mode;
+    uint16_t pattern[16];
+};
+
+struct Q9CursorPosWire {
+    uint16_t x;
+    uint16_t y;
+    uint8_t  enabled;
+    uint8_t  reserved;
+};
+
+struct Q9MouseEventWire {
+    uint16_t x;
+    uint16_t y;
+    uint8_t  buttons;
+    uint8_t  flags;
+};
+
+struct Q9KeyEventWire {
+    uint8_t  ch;
+    uint8_t  flags;
+    uint16_t reserved;
 };
 
 struct Q9MsgHeader {

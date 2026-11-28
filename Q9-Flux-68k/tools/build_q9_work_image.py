@@ -55,7 +55,7 @@ def run(args, check=True):
     return p
 
 
-def os9_path(path):
+def q9_path(path):
     return f"{OUT},{path}" if path else f"{OUT},"
 
 
@@ -65,7 +65,7 @@ def ensure_dir(path, made):
     for part in parts:
         cur = part if not cur else f"{cur}/{part}"
         if cur not in made:
-            run([OS9, "makdir", os9_path(cur)], check=False)
+            run([OS9, "makdir", q9_path(cur)], check=False)
             made.add(cur)
 
 
@@ -120,11 +120,11 @@ def source_rank(source):
 
 def copy_file(src, dst_dir, made, executable=False, log=None):
     ensure_dir(dst_dir, made)
-    target = os9_path(dst_dir)
+    target = q9_path(dst_dir)
     run([OS9, "copy", "-r", src, target])
     dst = f"{dst_dir}/{Path(str(src).split(',')[-1]).name}"
     if executable:
-        run([OS9, "attr", "-q", os9_path(dst), "-e", "-r", "-w", "-pe", "-pr"], check=False)
+        run([OS9, "attr", "-q", q9_path(dst), "-e", "-r", "-w", "-pe", "-pr"], check=False)
     if log is not None:
         log.append(f"COPY {src} -> {dst}")
 
@@ -208,12 +208,12 @@ def main():
     more_cmds = [v["file"] for k, v in chosen_cmds.items() if k not in used_cmds]
     copy_tree_flat(more_cmds, "CMDS/MORE", made, True, log, OPTIONAL_MAX)
 
-    cb030_boot = MWOS / "68030" / "PORTS" / "CB030" / "CMDS" / "BOOTOBJS"
-    for file in sorted(cb030_boot.iterdir(), key=lambda p: p.name.lower()):
+    board_boot = MWOS / "68030" / "PORTS" / "CB030" / "CMDS" / "BOOTOBJS"
+    for file in sorted(board_boot.iterdir(), key=lambda p: p.name.lower()):
         if file.is_file() and file.name not in SKIP_NAMES and not file.name.endswith(SKIP_SUFFIXES):
             copy_host_file(file, "CMDS/BOOTOBJS", made, False, log)
-    if (cb030_boot / "BOOTFILES").is_dir():
-        for file in sorted((cb030_boot / "BOOTFILES").iterdir(), key=lambda p: p.name.lower()):
+    if (board_boot / "BOOTFILES").is_dir():
+        for file in sorted((board_boot / "BOOTFILES").iterdir(), key=lambda p: p.name.lower()):
             if file.is_file() and file.name not in SKIP_NAMES and file.stat().st_size <= OPTIONAL_MAX:
                 copy_host_file(file, "CMDS/BOOTOBJS/BOOTFILES", made, False, log)
 

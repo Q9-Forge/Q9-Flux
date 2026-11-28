@@ -239,7 +239,7 @@ int main(void)
     /* --- CREATE hello.txt, WRITE "Hello DHF!", CLOSE --- */
     put_str(PATH_ADDR, "hello.txt");
     uint32_t d0; uint8_t carry, d1;
-    int ret = run_cmd(DHF_CMD_CREATE, PATH_ADDR, 0, 0, 0644u, DHF_MODE_WRITE, &d0, &carry, &d1);
+    int ret = run_cmd(DHF_CMD_CREATE, PATH_ADDR, 0, 0, 0x3Fu, DHF_MODE_WRITE, &d0, &carry, &d1);
     check("CREATE hello.txt kehrt zurueck", ret);
     check("CREATE hello.txt: kein Fehler (Carry geloescht)", carry == 0);
     uint32_t handle = sh_get32(offsetof(struct dhf_shared, d0));
@@ -271,12 +271,16 @@ int main(void)
     ret = run_cmd(DHF_CMD_CLOSE, 0, 0, handle2, 0, 0, &d0, &carry, &d1);
     check("CLOSE (nach READ): kein Fehler", ret && carry == 0);
 
-    /* --- Fehlerpfad: Pfadflucht (Basepath-Confinement) muss ueber Carry+d1 sichtbar werden --- */
+    /* --- ".." bleibt OS-9-konform innerhalb der Laufwerkswurzel --- */
     put_str(PATH2_ADDR, "../escape.txt");
-    ret = run_cmd(DHF_CMD_CREATE, PATH2_ADDR, 0, 0, 0644u, DHF_MODE_WRITE, &d0, &carry, &d1);
-    check("CREATE mit \"..\" kehrt zurueck", ret);
-    check("CREATE mit \"..\": Carry GESETZT (Fehler wie erwartet)", carry == 1);
-    check("CREATE mit \"..\": d1 traegt den DHF-Fehlercode (!= 0)", d1 != 0);
+    ret = run_cmd(DHF_CMD_CREATE, PATH2_ADDR, 0, 0, 0x3Fu, DHF_MODE_WRITE, &d0, &carry, &d1);
+    check("CREATE mit '..' kehrt zurueck", ret);
+    {
+        char expected[512];
+        snprintf(expected, sizeof(expected), "%s/escape.txt", tmpdir);
+        check("CREATE mit '..' bleibt im Laufwerksroot",
+              ret && carry == 0 && access(expected, F_OK) == 0);
+    }
 
     /* --- DELETE hello.txt aufraeumen, dann Term --- */
     put_str(PATH_ADDR, "hello.txt");

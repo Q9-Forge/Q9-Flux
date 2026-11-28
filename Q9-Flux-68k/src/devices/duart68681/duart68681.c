@@ -24,6 +24,46 @@ uint8_t  q9_dbg_thra_d0[Q9_DBG_THRA_LOG_SIZE];
 uint32_t q9_dbg_thra_pc[Q9_DBG_THRA_LOG_SIZE];
 uint32_t q9_dbg_thra_count = 0u;
 
+#define Q9_DBG_RHRA_LOG_SIZE 1024u
+uint8_t  q9_dbg_rhra_log[Q9_DBG_RHRA_LOG_SIZE];
+uint32_t q9_dbg_rhra_pc[Q9_DBG_RHRA_LOG_SIZE];
+uint32_t q9_dbg_rhra_count = 0u;
+
+/* Static Channel B (/t1) RX FIFO for remote Q9-Frame keyboard injection (no malloc) */
+#define Q9_DUART_RXB_SIZE 256u
+static uint8_t  g_uart_rxb_fifo[Q9_DUART_RXB_SIZE];
+static uint32_t g_uart_rxb_head  = 0u;
+static uint32_t g_uart_rxb_tail  = 0u;
+static uint32_t g_uart_rxb_count = 0u;
+
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_duart_inject_key_b
+// Description: Push one received keyboard byte into the MC68681 DUART Channel B (/t1) RX FIFO.
+// Parameter:   uint8_t ch                              ASCII or VCS control key byte
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_duart_inject_key_b(uint8_t ch)
+{
+    if (g_uart_rxb_count >= Q9_DUART_RXB_SIZE) {
+        return;
+    }
+    g_uart_rxb_fifo[g_uart_rxb_head] = ch;
+    g_uart_rxb_head = (g_uart_rxb_head + 1u) % Q9_DUART_RXB_SIZE;
+    g_uart_rxb_count++;
+}
+
+static uint8_t board_uart_rxb_pop(void)
+{
+    uint8_t c;
+    if (g_uart_rxb_count == 0u) {
+        return 0u;
+    }
+    c = g_uart_rxb_fifo[g_uart_rxb_tail];
+    g_uart_rxb_tail = (g_uart_rxb_tail + 1u) % Q9_DUART_RXB_SIZE;
+    g_uart_rxb_count--;
+    return c;
+}
+
 /* Debug-Werkzeug (5.4): mit -DQ9_BOARD_UART_TRACE uebersetzt, protokolliert jeder UART-Zugriff
    Offset+Wert auf stderr — damit wurde der sc68681-Treiber-Init beim ersten OS-9-Boot
    durchleuchtet (IVR-Readback, IMR-Sequenz). Im normalen Build komplett wegkompiliert. */
@@ -123,20 +163,34 @@ static uint8_t board_uart_read(q9_board_t *b, uint32_t addr)
     }
     case 0x06:                                         /* RHRA */
         board_uart_poll_rx(b);
-        return board_uart_rx_pop(b);
+        {
+            uint8_t ch = board_uart_rx_pop(b);
+            if (q9_dbg_rhra_count < Q9_DBG_RHRA_LOG_SIZE) {
+                q9_dbg_rhra_log[q9_dbg_rhra_count] = ch;
+                q9_dbg_rhra_pc[q9_dbg_rhra_count]  = (uint32_t)m68k_get_reg(NULL, M68K_REG_PPC);
+            }
+            q9_dbg_rhra_count++;
+            return ch;
+        }
     case 0x0A:                                         /* ISR (Polling-Bits, s.o.)               */
         board_uart_poll_rx(b);
-        return (uint8_t)(0x11u | (board_uart_rx_has_data(b) ? 0x02u : 0u));
+        return (uint8_t)(0x11u |
+                         (board_uart_rx_has_data(b) ? 0x02u : 0u) |
+                         (g_uart_rxb_count > 0u ? 0x20u : 0u));
     case 0x10:                                         /* MRB (MR1B/MR2B, interner Zeiger)       */
     {
         uint8_t v = b->uart_mr_b[b->uart_mr_ptr_b];
         b->uart_mr_ptr_b = 1;
         return v;
     }
-    case 0x12:                                         /* SRB: sendet sofort, empfaengt nie      */
-        return 0x0Cu;
+    case 0x12:                                         /* SRB: TxRDY|TxEMT + RxRDYB wenn Zeichen */
+        return (uint8_t)(0x0Cu | (g_uart_rxb_count > 0u ? 0x01u : 0u));
+    case 0x16:                                         /* RHRB: Kanal B (/t1) Tastatur-RX        */
+        return board_uart_rxb_pop();
     case 0x18:                                         /* IVR */
         return b->uart_ivr;
+    case 0x1A:                                         /* IP (Input Port): cb030 DUART Input Port */
+        return 0x10u;                                  /* IP4 = 1: Debug Switch enabled */
     default:
         return 0;                                      /* uebriger Registersatz: sauber angenommen */
     }
@@ -156,10 +210,11 @@ static void board_uart_write(q9_board_t *b, uint32_t addr, uint8_t val)
         }
         return;
     case 0x06:                                         /* THRA -> Konsole                        */
-        if (q9_dbg_thra_count < Q9_DBG_THRA_LOG_SIZE) {     /* Diagnose, s. duart68681.h            */
-            q9_dbg_thra_log[q9_dbg_thra_count] = val;
-            q9_dbg_thra_d0[q9_dbg_thra_count]  = (uint8_t)(m68k_get_reg(NULL, M68K_REG_D0) & 0xFFu);
-            q9_dbg_thra_pc[q9_dbg_thra_count]  = (uint32_t)m68k_get_reg(NULL, M68K_REG_PPC);
+        {
+            uint32_t idx = q9_dbg_thra_count % Q9_DBG_THRA_LOG_SIZE;
+            q9_dbg_thra_log[idx] = val;
+            q9_dbg_thra_d0[idx]  = (uint8_t)(m68k_get_reg(NULL, M68K_REG_D0) & 0xFFu);
+            q9_dbg_thra_pc[idx]  = (uint32_t)m68k_get_reg(NULL, M68K_REG_PPC);
         }
         q9_dbg_thra_count++;
         q9_dbg_instr_trace_note_tx(val);                    /* Freeze-on-Anomaly, s. m68krt.c       */
@@ -202,6 +257,11 @@ static int q9_board_uart_irq_pending(q9_board_t *b)
     }
     if (b->uart_imr & 0x02u) {                         /* RxRDYA-Interrupt: Zeichen da?          */
         if (board_uart_rx_has_data(b)) {
+            return 1;
+        }
+    }
+    if (b->uart_imr & 0x20u) {                         /* RxRDYB-Interrupt (/t1 Tastatur)?       */
+        if (g_uart_rxb_count > 0u) {
             return 1;
         }
     }

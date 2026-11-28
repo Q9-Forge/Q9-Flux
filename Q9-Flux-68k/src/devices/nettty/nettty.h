@@ -85,7 +85,7 @@ typedef struct {
     unsigned char last_was_cr;  // Telnet-NVT-Normalisierung: LF nach CR verwerfen (5.16)
     unsigned char telnet_state; // IAC-Optionsverhandlung rausfiltern statt an OS-9 durchzureichen
                                  // (0=Daten, 1=nach IAC, 2=nach WILL/WONT/DO/DONT, 3=in SB, 4=in SB nach IAC)
-} os9_uart_t;
+} q9_uart_t;
 
 //════════════════════════════════════════════════════════════════════════════════════════════════
 // Function: q9_nettty_init / q9_nettty_attach / q9_nettty_poll
