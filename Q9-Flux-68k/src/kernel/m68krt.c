@@ -2033,6 +2033,32 @@ void q9_m68krt_attach_lmc1992(q9_lmc1992_t *tone)
     }
 }
 
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_m68krt_attach_gf1
+// Description: Register the Gravis UltraSound GF1 at Q9_GF1_BASE (0xFFFF7000, one I/O slot) with
+//              IRQ level 1 and vector 0x83; level-held while a timer/wave/ramp IRQ is pending.
+// Parameter:   q9_gf1_t *gus                           initialized GF1 adapter state
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_m68krt_attach_gf1(q9_gf1_t *gus)
+{
+    if (gus) {
+        q9_device_t d;
+        memset(&d, 0, sizeof(d));
+        d.type       = "gf1";
+        d.name       = "gus0";
+        d.base       = Q9_GF1_BASE;
+        d.size       = Q9_GF1_SIZE;
+        d.irq_level  = Q9_GF1_IRQ_LEVEL;
+        d.irq_vector = Q9_GF1_IRQ_VECTOR;
+        d.level_held = 1;
+        d.use_table  = 1;
+        d.vt         = &q9_devtype_gf1;
+        d.state      = gus;
+        q9_devreg_add(d);
+    }
+}
+
 //────────────────────────────────────────────────────────────────────────────────────────────────
 // Function: q9_m68krt_attach_clut
 // Desc.:    5.29-Nachtrag: CLUT-Geraet in die Registry eintragen -- kein IRQ.

@@ -1,5 +1,5 @@
 //════════════════════════════════════════════════════════════════════════════════════════════════
-// File:   q9boardrun.c                                                                      Ver. 2.20
+// File:   q9boardrun.c                                                                      Ver. 2.30
 // Owner:  AF
 // Desc.:  Implementierung des Board-Boot-Runners, siehe q9boardrun.h.
 //
@@ -46,6 +46,8 @@
 // 26-11-28│ 2.20 │ VS1053b-Decoder ($FFFF5000, IRQ 1); Host-Mischer (mixer.h) fuer alle       │ Ada
 //         │      │ Klangquellen, je Runde vor den Geraete-Polls; Klangregler LMC1992 an      │
 //         │      │ $FFFF6000 als Nachbearbeiter und Quellenwahl des Mischers                  │
+// 26-11-28│ 2.30 │ Gravis UltraSound GF1 ($FFFF7000, IRQ 1) als dritte Klangquelle;           │ Ada
+//         │      │ Q9_AUDIO_WAV=<datei> schneidet die Summe als WAV mit (auch stumm)          │
 //═════════╧══════╧════════════════════════════════════════════════════════════════════════╧══════
 #include "q9boardrun.h"
 #include "q9board.h"
@@ -1742,6 +1744,7 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
     static q9_mixer_t    mixer;                         /* Host-Mischer: YM2151 + VS1053b          */
     static q9_vs1053_t   vsd;                           /* VLSI VS1053b MP3/WAV-Decoder            */
     static q9_lmc1992_t  tone;                          /* Klangregler (LMC1992-Art)               */
+    static q9_gf1_t      gus;                           /* Gravis UltraSound GF1 (1 MB DRAM)       */
     static q9_clut_t  clut;                             /* 5.29-Nachtrag: CLUT-Geraet               */
     static q9_videobridge_t videobridge;                /* 5.27: Host-Video-Bridge                  */
     static q9_cf_t    cf_extra[Q9_CFG_MAX_CF];
@@ -1915,8 +1918,16 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
         q9_vs1053_init(&vsd);
         q9_mixer_add(&mixer, q9_vs1053_render, &vsd);
         q9_m68krt_attach_vs1053(&vsd);                  /* VS1053b Fenster $FFFF5000, IRQ 1       */
-        q9_lmc1992_init(&tone, &mixer);                 /* Quellen 0 = YM2151, 1 = VS1053b        */
+        q9_gf1_init(&gus);
+        q9_mixer_add(&mixer, q9_gf1_render, &gus);
+        q9_m68krt_attach_gf1(&gus);                     /* GF1 Fenster $FFFF7000, IRQ 1           */
+        q9_lmc1992_init(&tone, &mixer);                 /* Quellen 0 YM2151, 1 VS1053b, 2 GF1     */
         q9_m68krt_attach_lmc1992(&tone);                /* Klangregler Fenster $FFFF6000          */
+        {
+            const char *wav = getenv("Q9_AUDIO_WAV");   /* Mitschnitt der Summe, auch stumm       */
+            if (wav && wav[0] && q9_mixer_record(&mixer, wav) != 0)
+                fprintf(stderr, "q9board: Q9_AUDIO_WAV %s nicht anlegbar\r\n", wav);
+        }
     }
 
     /* 5.18-Fortsetzung: NACH allen attach_*-Aufrufen, VOR dem ersten CPU-Zyklus -- prueft die
@@ -2073,5 +2084,5 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
 }
 
 //────────────────────────────────────────────────────────────────────────────────────────────────
-// EOF q9boardrun.c                                                                          Ver. 2.20
+// EOF q9boardrun.c                                                                          Ver. 2.30
 //────────────────────────────────────────────────────────────────────────────────────────────────

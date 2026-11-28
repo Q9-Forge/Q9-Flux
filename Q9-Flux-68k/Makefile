@@ -66,7 +66,8 @@
 #         │      │ "test"), Hoerdemo demo-ym2151; VS1053b-Decoder (src/devices/vs1053 +         │
 #         │      │ Q9-Flux-Devices/vs1053, minimp3 als eigenes -w-Objekt), Host-Mischer          │
 #         │      │ (mixer.c), test-vs1053 (in "test"); Klangregler LMC1992 (src/devices/lmc1992 │
-#         │      │ + Q9-Flux-Devices/lmc1992), test-lmc1992 (in "test")                          │
+#         │      │ + Q9-Flux-Devices/lmc1992), test-lmc1992 (in "test"); Gravis UltraSound GF1 │
+#         │      │ (src/devices/gf1 + Q9-Flux-Devices/gf1), test-gf1 (in "test")                 │
 #═════════╧══════╧═════════════════════════════════════════════════════════════════════════╧══════
 
 CC      = gcc
@@ -186,7 +187,8 @@ DEVDESC_SRC = src/kernel/devdesc.c src/kernel/devschema.c src/kernel/devreg.c \
               src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
               src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
               src/devices/audioout/mixer.c src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c \
-              src/devices/lmc1992/q9_lmc1992.c ../Q9-Flux-Devices/lmc1992/src/lmc1992.c
+              src/devices/lmc1992/q9_lmc1992.c ../Q9-Flux-Devices/lmc1992/src/lmc1992.c \
+              src/devices/gf1/q9_gf1.c ../Q9-Flux-Devices/gf1/src/gf1.c
 
 # minimp3 (MP3-Decoder des VS1053b, vendort unter Q9-Flux-Devices/vs1053/third_party, CC0): eigenes
 # Objekt mit abgeschalteten Warnungen wie Musashi -- Fremdcode. Jedes Ziel mit $(DEVDESC_SRC) linkt
@@ -214,7 +216,8 @@ BOARD_HDR = src/kernel/q9board.h src/kernel/q9boardrun.h src/kernel/q9gdbstub.h 
             src/devices/ym2151/q9_ym2151.h ../Q9-Flux-Devices/ym2151/src/ym2151.h ../Q9-Flux-Devices/ym2151/src/ym2151_tables.h \
             src/devices/audioout/audioout.h src/devices/audioout/mixer.h \
             src/devices/vs1053/q9_vs1053.h ../Q9-Flux-Devices/vs1053/src/vs1053.h \
-            src/devices/lmc1992/q9_lmc1992.h ../Q9-Flux-Devices/lmc1992/src/lmc1992.h
+            src/devices/lmc1992/q9_lmc1992.h ../Q9-Flux-Devices/lmc1992/src/lmc1992.h \
+            src/devices/gf1/q9_gf1.h ../Q9-Flux-Devices/gf1/src/gf1.h
 
 # Fuenfunddreissigste Runde (2026-08-22, Andreas: "ich wollte eigentlich das man in den
 # Configurator kommt wenn man den emulator ohne parameter aufruft"): der interaktive Launcher/
@@ -325,7 +328,7 @@ endif
 #───────────────────────────────────────────────────────────────────────────────────────────────
 # test / clean
 #───────────────────────────────────────────────────────────────────────────────────────────────
-test: test-pmmu test-gdbstub test-symbols test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-boardcfg-save test-ym2151 test-vs1053 test-lmc1992 test-dhf test-dhf-driver
+test: test-pmmu test-gdbstub test-symbols test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-boardcfg-save test-ym2151 test-vs1053 test-lmc1992 test-gf1 test-dhf test-dhf-driver
 
 # Isolierter 68030-PMMU-Hosttest: keine Board-Geraete oder OS-Images.
 test-pmmu: $(MUSASHI_OBJS)
@@ -418,6 +421,14 @@ test-lmc1992:
 	    src/devices/audioout/mixer.c $(AUDIO_SRC) -o $(BUILD)/$(PLATFORM_DIR)/test_lmc1992_dev
 	$(BUILD)/$(PLATFORM_DIR)/test_lmc1992_dev
 
+# Gravis UltraSound GF1: Kern-Unit-Tests (Stimmen, DRAM, Lautstaerke, Panorama, Timer, IRQs).
+GF1_SRC = ../Q9-Flux-Devices/gf1/src/gf1.c
+test-gf1:
+	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
+	$(CC) $(CFLAGS) -I../Q9-Flux-Devices/gf1/src ../Q9-Flux-Devices/gf1/tests/test_gf1.c $(GF1_SRC) \
+	    -o $(BUILD)/$(PLATFORM_DIR)/test_gf1
+	$(BUILD)/$(PLATFORM_DIR)/test_gf1
+
 test-dhf:
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
 	$(CC) $(CFLAGS) test/13_test_dhf.c src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
@@ -445,6 +456,7 @@ test-dhf-driver: $(MUSASHI_OBJS) $(DEVDESC_OBJS) $(DHFDRV_MOD)
 	    src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
 	    src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c \
 	    src/devices/lmc1992/q9_lmc1992.c ../Q9-Flux-Devices/lmc1992/src/lmc1992.c src/devices/audioout/mixer.c \
+	    src/devices/gf1/q9_gf1.c ../Q9-Flux-Devices/gf1/src/gf1.c \
 	    $(MUSASHI_OBJS) $(DEVDESC_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_dhf_driver
 	$(BUILD)/$(PLATFORM_DIR)/test_dhf_driver
 
@@ -498,6 +510,7 @@ test-io-dispatch: $(MUSASHI_OBJS) $(DEVDESC_OBJS)
 	    src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
 	    src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c \
 	    src/devices/lmc1992/q9_lmc1992.c ../Q9-Flux-Devices/lmc1992/src/lmc1992.c src/devices/audioout/mixer.c \
+	    src/devices/gf1/q9_gf1.c ../Q9-Flux-Devices/gf1/src/gf1.c \
 	    $(MUSASHI_OBJS) $(DEVDESC_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_io_dispatch
 	$(BUILD)/$(PLATFORM_DIR)/test_io_dispatch
 
@@ -799,7 +812,7 @@ clean:
 distclean: clean
 	rm -rf $(BUILD)
 
-.PHONY: test-pmmu build host native q9fat test test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-dhf test-dhf-driver test-audio-tone demo-ym2151 test-ym2151 test-vs1053 test-lmc1992 test-riscv test-rvboard test-rvtimer test-rvextirq test-rvnuttx test-gdbstub clean distclean
+.PHONY: test-pmmu build host native q9fat test test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-dhf test-dhf-driver test-audio-tone demo-ym2151 test-ym2151 test-vs1053 test-lmc1992 test-gf1 test-riscv test-rvboard test-rvtimer test-rvextirq test-rvnuttx test-gdbstub clean distclean
 
 #─────────────────────────────────────────────────────────────────────────────────────────────────
 # EOF Makefile                                                                            Ver. 4.50

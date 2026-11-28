@@ -49,6 +49,7 @@
 #include "../devices/ym2151/q9_ym2151.h"               /* Yamaha YM2151 FM-Soundchip              */
 #include "../devices/vs1053/q9_vs1053.h"               /* VLSI VS1053b MP3/WAV-Decoder            */
 #include "../devices/lmc1992/q9_lmc1992.h"             /* Klangregler (LMC1992-Art)               */
+#include "../devices/gf1/q9_gf1.h"                     /* Gravis UltraSound GF1                   */
 #include "../devices/clut/clut.h"                      /* 5.29-Nachtrag: q9_clut_t                 */
 
 #define Q9_M68KRT_OK        0
@@ -206,6 +207,14 @@ void q9_m68krt_attach_vs1053(q9_vs1053_t *vs);
 // Call:     q9_m68krt_attach_lmc1992(&tone);
 //════════════════════════════════════════════════════════════════════════════════════════════════
 void q9_m68krt_attach_lmc1992(q9_lmc1992_t *tone);
+
+//════════════════════════════════════════════════════════════════════════════════════════════════
+// Function: q9_m68krt_attach_gf1
+// Desc.:    Haengt den GF1 (q9_gf1.h) ein: Fenster Q9_GF1_BASE ($FFFF7000, ein Slot), IRQ Level 1,
+//           Vektor 0x83, level-held solange ein Timer-/Wave-/Ramp-IRQ ansteht.
+// Call:     q9_m68krt_attach_gf1(&gus);
+//════════════════════════════════════════════════════════════════════════════════════════════════
+void q9_m68krt_attach_gf1(q9_gf1_t *gus);
 
 //════════════════════════════════════════════════════════════════════════════════════════════════
 // Function: q9_m68krt_attach_clut

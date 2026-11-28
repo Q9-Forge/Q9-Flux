@@ -1,5 +1,5 @@
 //════════════════════════════════════════════════════════════════════════════════════════════════
-// File:   mixer.c                                                                        Ver. 0.20
+// File:   mixer.c                                                                        Ver. 0.30
 // Owner:  AF
 // Desc.:  Host-Mischer, s. mixer.h.
 //
@@ -9,6 +9,7 @@
 //─────────┼──────┼────────────────────────────────────────────────────────────────────────┼──────
 // 26-11-28│ 0.10 │ Initiale Version (Zeitsteuerung aus q9_ym2151.c 0.10 herausgeloest)    │ Ada
 // 26-11-28│ 0.20 │ Quellenwahl (src_mask) und Nachbearbeiter fuer den Klangregler          │ Ada
+// 26-11-28│ 0.30 │ WAV-Mitschnitt der Summe (q9_mixer_record)                              │ Ada
 //═════════╧══════╧════════════════════════════════════════════════════════════════════════╧══════
 #include "mixer.h"
 #include <string.h>
@@ -31,6 +32,35 @@ void q9_mixer_set_post(q9_mixer_t *m, q9_mix_post_fn fn, void *state)
 {
     m->post       = fn;
     m->post_state = state;
+}
+
+//────────────────────────────────────────────────────────────────────────────────────────────────
+// WAV-Mitschnitt: Kopf mit der aktuellen Laenge (RIFF, little-endian wie der Wirt).
+//────────────────────────────────────────────────────────────────────────────────────────────────
+static void wav_header(q9_mixer_t *m)
+{
+    uint8_t  h[44];
+    uint32_t data = m->wav_frames * 4u;
+    uint32_t v[11];
+    int      i;
+    v[0] = 0x46464952u; v[1] = 36u + data; v[2] = 0x45564157u; v[3] = 0x20746D66u; v[4] = 16u;
+    v[5] = 1u | (2u << 16); v[6] = Q9_AUDIOOUT_RATE; v[7] = Q9_AUDIOOUT_RATE * 4u;
+    v[8] = 4u | (16u << 16); v[9] = 0x61746164u; v[10] = data;
+    for (i = 0; i < 44; i++)
+        h[i] = (uint8_t)(v[i / 4] >> (8 * (i % 4)));
+    fseek(m->wav, 0, SEEK_SET);
+    fwrite(h, sizeof(h), 1, m->wav);
+    fseek(m->wav, 0, SEEK_END);
+}
+
+int q9_mixer_record(q9_mixer_t *m, const char *path)
+{
+    m->wav = fopen(path, "wb");
+    if (!m->wav)
+        return -1;
+    m->wav_frames = 0;
+    wav_header(m);
+    return 0;
 }
 
 int q9_mixer_add(q9_mixer_t *m, q9_mix_render_fn fn, void *state)
@@ -105,9 +135,14 @@ void q9_mixer_poll(q9_mixer_t *m, uint32_t now_ms)
             m->post(m->post_state, sum, n, Q9_AUDIOOUT_RATE);
         if (audible)
             (void)q9_audioout_write(m->out, sum, n);   /* voll: verwerfen, Wirtsuhr driftet */
+        if (m->wav) {
+            fwrite(sum, (size_t)n * 4u, 1, m->wav);
+            m->wav_frames += n;
+            wav_header(m);
+        }
         frames -= n;
     }
 }
 //────────────────────────────────────────────────────────────────────────────────────────────────
-// EOF mixer.c                                                                            Ver. 0.20
+// EOF mixer.c                                                                            Ver. 0.30
 //────────────────────────────────────────────────────────────────────────────────────────────────
