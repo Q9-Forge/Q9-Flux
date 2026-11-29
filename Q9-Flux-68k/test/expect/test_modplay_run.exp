@@ -1,6 +1,6 @@
 #!/usr/bin/expect -f
 # Boot-Test fuer den GF1-Treiber (Q9-Port SCF/gf1.a, Deskriptor gus) und den MOD-Player
-# modplay (SCF/modplay.a): OS-9 booten, gf1/gus laden,
+# modplay (Q9-Tools MEDIA/modplay): OS-9 booten, gf1/gus laden,
 #   1. /dd/MUSIC/test.mod (eigene Test-MOD: 5 Samples, 2 Muster, Musterabbruch D00 in Zeile 48
 #      von Muster 1, Speed 6, 125 BPM -> 113 Zeilen x 6 Ticks x 20 ms = 13,56 s) ganz abspielen:
 #      Infozeile und gemessene Dauer (prueft Tick-Timer, Effekt D und das Songende)

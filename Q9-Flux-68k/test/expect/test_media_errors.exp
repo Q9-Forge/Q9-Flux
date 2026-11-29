@@ -1,0 +1,105 @@
+#!/usr/bin/expect -f
+# Boot-Test fuer die Fehlermeldungen der Media-Player aus Q9-Tools (Gruppe MEDIA): mixer,
+# mp3play, modplay und opmplay melden auf der Fehlerausgabe, wenn das Geraet fehlt (Treiber
+# nicht geladen) oder die Datei nicht da ist; zu lange Namen werden nach 60 Zeichen
+# abgeschnitten. Dazu die unveraenderten Wege: Aufrufhilfe, falsches Format, Anzeige.
+#
+# VORAUSSETZUNG auf dem Image (Module jeweils mit `os9 attr -e`):
+#   /dd/CMDS/mixer, /dd/CMDS/mp3play, /dd/CMDS/modplay, /dd/CMDS/opmplay (aus Q9-Tools MEDIA),
+#   /dd/CMDS/BOOTOBJS/{ym2151,snd,vs1053,mp3,gf1,gus,lmc1992,mix} (aus Q9-Port SCF),
+#   /dd/MUSIC/demo.vgm; die Treiber duerfen noch nicht geladen sein.
+#
+# Aufruf: test/expect/test_media_errors.exp [<image> [<rom>]]
+
+set script_dir [file dirname [file normalize [info script]]]
+cd [file normalize "$script_dir/../.."]
+
+set timeout 90
+set send_slow {1 .003}
+file mkdir test/expect/results
+log_file -noappend test/expect/results/test_media_errors_result.txt
+
+set image [lindex $argv 0]
+if {$image eq ""} { set image /Volumes/SSD1TB/projects/Q9-Forge/Q9-Images/cf_images/OS9SYS_Ada.hda }
+set rom [lindex $argv 1]
+if {$rom eq ""} { set rom /Volumes/SSD1TB/projects/MWOS/OS9/68030/PORTS/Q9/CMDS/BOOTOBJS/ROMBUG/romimage.dev.running.BIN }
+
+proc login {} {
+    set timeout 60
+    expect "devices online"
+    set timeout 20
+    set logged_in 0
+    for {set i 0} {$i < 10 && !$logged_in} {incr i} {
+        expect {
+            "User name?:" { sleep 2; send -s "super\r"; exp_continue }
+            -re {Password[^\r\n]*:} { sleep 2; send -s "Al35uUbC\r"; exp_continue }
+            -re {[#$] ?$} { set logged_in 1 }
+            timeout { send "\r" }
+        }
+    }
+    if {!$logged_in} { send_log "\n<<<LOGIN FEHLGESCHLAGEN>>>\n"; exit 1 }
+}
+
+proc shell {cmd} {
+    sleep 1
+    send -s "$cmd\r"
+    expect -re {[#$] ?$}
+}
+
+# Kommando senden; alles bis zum naechsten Prompt (`/dd/HOME/ROOT# `) muss den regulaeren
+# Ausdruck want enthalten.
+set pass 1
+proc check {name cmd want} {
+    global pass
+    send_log "\n=== $name ===\n"
+    sleep 1
+    send -s "$cmd\r"
+    set timeout 30
+    set out ""
+    expect {
+        -re {^(.*)\n[^\r\n]*[#$] $} { set out $expect_out(1,string) }
+        timeout { send_log "\n<<<TIMEOUT, erwartet: $want>>>\n"; set pass 0; return }
+    }
+    if {![regexp -- $want $out]} {
+        send_log "\n<<<FALSCHE AUSGABE, erwartet: $want>>>\n"
+        set pass 0
+    }
+}
+
+spawn ./build/macos/q9.exe --rom $rom --cf $image
+login
+
+# Treiber noch nicht geladen: das Geraet laesst sich nicht oeffnen (#000:221, Modul fehlt).
+check "mixer ohne /mix" "/dd/CMDS/mixer" {mixer: kann /mix nicht oeffnen - Fehler #000:221}
+check "mp3play ohne /mp3" "/dd/CMDS/mp3play /dd/MUSIC/demo.mp3" {mp3play: kann /mp3 nicht oeffnen - Fehler #000:221}
+check "modplay ohne /gus" "/dd/CMDS/modplay /dd/MUSIC/test.mod" {modplay: kann /gus nicht oeffnen - Fehler #000:221}
+check "opmplay ohne /snd" "/dd/CMDS/opmplay /dd/MUSIC/demo.vgm" {opmplay: kann /snd nicht oeffnen - Fehler #000:221}
+
+foreach m {ym2151 snd vs1053 mp3 gf1 gus lmc1992 mix} {
+    shell "load /dd/CMDS/BOOTOBJS/$m"
+}
+
+# Datei fehlt (#000:216).
+check "mp3play Datei fehlt" "/dd/CMDS/mp3play /dd/MUSIC/fehlt.mp3" {mp3play: kann /dd/MUSIC/fehlt.mp3 nicht oeffnen - Fehler #000:216}
+check "modplay Datei fehlt" "/dd/CMDS/modplay /dd/MUSIC/fehlt.mod" {modplay: kann /dd/MUSIC/fehlt.mod nicht oeffnen - Fehler #000:216}
+check "opmplay Datei fehlt" "/dd/CMDS/opmplay /dd/MUSIC/fehlt.vgm" {opmplay: kann /dd/MUSIC/fehlt.vgm nicht oeffnen - Fehler #000:216}
+
+# Zu langer Name: die Meldung zeigt die ersten 60 Zeichen.
+set long "/dd/MUSIC/[string repeat x 70].mp3"
+check "langer Name gekuerzt" "/dd/CMDS/mp3play $long" "mp3play: kann [string range $long 0 59] nicht oeffnen - Fehler #000:2\[0-9\]\[0-9\]"
+
+# Unveraenderte Wege.
+check "mp3play Aufrufhilfe" "/dd/CMDS/mp3play" {Aufruf: mp3play <datei.mp3}
+check "modplay falsches Format" "/dd/CMDS/modplay /dd/MUSIC/demo.vgm" {modplay: keine 4-Kanal-MOD-Datei}
+check "mixer Anzeige" "/dd/CMDS/mixer" {mixer: vol 0 dB, left 0 dB, right 0 dB, bass 0 dB, treble 0 dB, src ym\+mp3\+gus}
+
+send_log "\n<<<HOST-ESCAPE, EMULATOR BEENDEN>>>\n"
+send "\x1d"
+expect eof
+
+if {$pass} {
+    send_log "\n<<<TEST PASS>>>\n"
+    exit 0
+}
+send_log "\n<<<TEST FAIL>>>\n"
+exit 1

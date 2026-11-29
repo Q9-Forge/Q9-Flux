@@ -1,6 +1,6 @@
 #!/usr/bin/expect -f
 # Boot-Test fuer den VS1053b-Treiber (Q9-Port SCF/vs1053.a, Deskriptor mp3) und den Player
-# mp3play (SCF/mp3play.a): OS-9 booten, vs1053/mp3 laden,
+# mp3play (Q9-Tools MEDIA/mp3play): OS-9 booten, vs1053/mp3 laden,
 #   1. /dd/MUSIC/demo.mp3 (24,8 s, 48 kHz Stereo, 128 kbit/s, mit ID3v2-Tag) ganz abspielen:
 #      Formatmeldung, Spielzeit aus SCI_DECODE_TIME, gemessene Dauer (prueft das DREQ-Tempo)
 #   2. /dd/MUSIC/demo5.wav (5 s, 22050 Hz Mono) abspielen

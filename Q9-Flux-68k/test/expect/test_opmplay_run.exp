@@ -1,5 +1,5 @@
 #!/usr/bin/expect -f
-# Boot-Test fuer den VGM-Player opmplay (Q9-Port SCF/opmplay.a) auf dem YM2151-Treiber:
+# Boot-Test fuer den VGM-Player opmplay (Q9-Tools MEDIA/opmplay) auf dem YM2151-Treiber:
 # OS-9 booten, ym2151/snd laden, /dd/MUSIC/demo.vgm ganz abspielen (Laenge 24,8 s, mit
 # Nachklang ~25,3 s -- die gemessene Dauer prueft das Tempo) und ein zweites Mal nach 3 s
 # mit ^C abbrechen. Der Ton geht ueber den Lautsprecher des Wirts (Q9_AUDIO=0: stumm).
