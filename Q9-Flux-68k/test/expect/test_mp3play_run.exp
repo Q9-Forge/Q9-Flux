@@ -4,13 +4,19 @@
 #   1. /dd/MUSIC/demo.mp3 (24,8 s, 48 kHz Stereo, 128 kbit/s, mit ID3v2-Tag) ganz abspielen:
 #      Formatmeldung, Spielzeit aus SCI_DECODE_TIME, gemessene Dauer (prueft das DREQ-Tempo)
 #   2. /dd/MUSIC/demo5.wav (5 s, 22050 Hz Mono) abspielen
-#   3. demo.mp3 nach 3 s mit ^C abbrechen
+#   3. /dd/MUSIC/demo.flac (dieselbe Musik als FLAC, 48 kHz/16 Bit) ganz abspielen
+#   4. /dd/MUSIC/demo96.flac (96 kHz/24 Bit, der Chip halbiert auf 48 kHz) ganz abspielen
+#   5. demo.mp3 nach 3 s mit ^C abbrechen
 # Der Ton geht ueber den Lautsprecher des Wirts (Q9_AUDIO=0: stumm).
 #
 # VORAUSSETZUNG auf dem Image (Module jeweils mit `os9 attr -e`):
 #   /dd/CMDS/BOOTOBJS/vs1053, /dd/CMDS/BOOTOBJS/mp3, /dd/CMDS/mp3play,
 #   /dd/MUSIC/demo.mp3  (lame -b 128 demo.wav demo.mp3; demo.wav aus demo_ym2151 --wav)
 #   /dd/MUSIC/demo5.wav (ffmpeg -i demo.wav -t 5 -ac 1 -ar 22050 -c:a pcm_s16le demo5.wav)
+#   /dd/MUSIC/demo.flac (flac -8 -o demo.flac demo.wav)
+#   /dd/MUSIC/demo96.flac (ffmpeg -i demo.wav -ar 96000 -f s24le demo96.raw; flac -5
+#                          --force-raw-format --endian=little --sign=signed --channels=2
+#                          --bps=24 --sample-rate=96000 -o demo96.flac demo96.raw)
 #
 # Aufruf: test/expect/test_mp3play_run.exp [<image> [<rom>]]
 
@@ -66,7 +72,7 @@ proc play {file fmt secs min max} {
     set timeout 15
     expect {
         "mp3play: $fmt" { }
-        -re {mp3play: [A-Z][A-Z][A-Z] [^\r\n]*\r} { send_log "\n<<<FALSCHES FORMAT>>>\n"; set pass 0 }
+        -re {mp3play: [A-Z]+ [0-9][^\r\n]*\r} { send_log "\n<<<FALSCHES FORMAT>>>\n"; set pass 0 }
         timeout { send_log "\n<<<KEINE FORMATMELDUNG>>>\n"; set pass 0 }
     }
     set timeout 60
@@ -84,6 +90,8 @@ proc play {file fmt secs min max} {
 
 play /dd/MUSIC/demo.mp3 "MP3 48000 Hz Stereo" 24 24.0 28.0
 play /dd/MUSIC/demo5.wav "WAV 22050 Hz Mono" 5 4.5 7.5
+play /dd/MUSIC/demo.flac "FLAC 48000 Hz Stereo" 24 24.0 28.0
+play /dd/MUSIC/demo96.flac "FLAC 48000 Hz Stereo" 24 24.0 28.0
 
 send_log "\n=== mp3play, Abbruch mit ^C nach 3 s ===\n"
 sleep 1

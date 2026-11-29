@@ -1,5 +1,5 @@
 #═════════════════════════════════════════════════════════════════════════════════════════════════
-# File:   Makefile                                                                        Ver. 4.50
+# File:   Makefile                                                                        Ver. 4.51
 # Owner:  AF
 # Desc.:  Q9-Flux Build-System (68030-Emulator fuer echtes OS-9/68k, seit 6.5/6.8 mit RISC-V32-
 #         Bring-up-Vorbereitung).
@@ -68,6 +68,8 @@
 #         │      │ (mixer.c), test-vs1053 (in "test"); Klangregler LMC1992 (src/devices/lmc1992 │
 #         │      │ + Q9-Flux-Devices/lmc1992), test-lmc1992 (in "test"); Gravis UltraSound GF1 │
 #         │      │ (src/devices/gf1 + Q9-Flux-Devices/gf1), test-gf1 (in "test")                 │
+# 26-11-29│ 4.51 │ VS1053b spielt FLAC: Q9-Flux-Devices/vs1053/src/flacdec.c ueberall neben     │ Ada
+#         │      │ vs1053.c                                                                     │
 #═════════╧══════╧═════════════════════════════════════════════════════════════════════════╧══════
 
 CC      = gcc
@@ -186,7 +188,7 @@ DEVDESC_SRC = src/kernel/devdesc.c src/kernel/devschema.c src/kernel/devreg.c \
               src/devices/remap/remap.c src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
               src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
               src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
-              src/devices/audioout/mixer.c src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c \
+              src/devices/audioout/mixer.c src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c ../Q9-Flux-Devices/vs1053/src/flacdec.c \
               src/devices/lmc1992/q9_lmc1992.c ../Q9-Flux-Devices/lmc1992/src/lmc1992.c \
               src/devices/gf1/q9_gf1.c ../Q9-Flux-Devices/gf1/src/gf1.c
 
@@ -215,7 +217,7 @@ BOARD_HDR = src/kernel/q9board.h src/kernel/q9boardrun.h src/kernel/q9gdbstub.h 
             src/devices/i82786/q9_i82786.h ../Q9-Flux-Devices/i82786/src/i82786.h ../Q9-Flux-Devices/i82786/src/i82786_regs.h \
             src/devices/ym2151/q9_ym2151.h ../Q9-Flux-Devices/ym2151/src/ym2151.h ../Q9-Flux-Devices/ym2151/src/ym2151_tables.h \
             src/devices/audioout/audioout.h src/devices/audioout/mixer.h \
-            src/devices/vs1053/q9_vs1053.h ../Q9-Flux-Devices/vs1053/src/vs1053.h \
+            src/devices/vs1053/q9_vs1053.h ../Q9-Flux-Devices/vs1053/src/vs1053.h ../Q9-Flux-Devices/vs1053/src/flacdec.h \
             src/devices/lmc1992/q9_lmc1992.h ../Q9-Flux-Devices/lmc1992/src/lmc1992.h \
             src/devices/gf1/q9_gf1.h ../Q9-Flux-Devices/gf1/src/gf1.h
 
@@ -398,7 +400,7 @@ test-ym2151:
 
 # VS1053b: Kern-Unit-Tests (mit tests/data/sine440.mp3, daher im Kernverzeichnis ausgefuehrt) und
 # Busadapter + Mischer (Registerfenster, DREQ-IRQ, Mischen zweier Quellen).
-VS1053_SRC = ../Q9-Flux-Devices/vs1053/src/vs1053.c
+VS1053_SRC = ../Q9-Flux-Devices/vs1053/src/vs1053.c ../Q9-Flux-Devices/vs1053/src/flacdec.c
 test-vs1053: $(MINIMP3_OBJ)
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
 	$(CC) $(CFLAGS) -I../Q9-Flux-Devices/vs1053/src ../Q9-Flux-Devices/vs1053/tests/test_vs1053.c $(VS1053_SRC) \
@@ -454,7 +456,7 @@ test-dhf-driver: $(MUSASHI_OBJS) $(DEVDESC_OBJS) $(DHFDRV_MOD)
 	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
 	    src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
 	    src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
-	    src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c \
+	    src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c ../Q9-Flux-Devices/vs1053/src/flacdec.c \
 	    src/devices/lmc1992/q9_lmc1992.c ../Q9-Flux-Devices/lmc1992/src/lmc1992.c src/devices/audioout/mixer.c \
 	    src/devices/gf1/q9_gf1.c ../Q9-Flux-Devices/gf1/src/gf1.c \
 	    $(MUSASHI_OBJS) $(DEVDESC_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_dhf_driver
@@ -508,7 +510,7 @@ test-io-dispatch: $(MUSASHI_OBJS) $(DEVDESC_OBJS)
 	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
 	    src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
 	    src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
-	    src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c \
+	    src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c ../Q9-Flux-Devices/vs1053/src/flacdec.c \
 	    src/devices/lmc1992/q9_lmc1992.c ../Q9-Flux-Devices/lmc1992/src/lmc1992.c src/devices/audioout/mixer.c \
 	    src/devices/gf1/q9_gf1.c ../Q9-Flux-Devices/gf1/src/gf1.c \
 	    $(MUSASHI_OBJS) $(DEVDESC_OBJS) $(HOST_EXTRA_LIBS) -o $(BUILD)/$(PLATFORM_DIR)/test_io_dispatch

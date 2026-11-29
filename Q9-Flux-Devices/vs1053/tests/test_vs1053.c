@@ -5,9 +5,12 @@
 //              WAV playback (pitch after resampling, sample rate/header registers, decode time),
 //              volume, MP3 playback of tests/data/sine440.mp3 (1 s, 440 Hz at 1/8 full scale,
 //              64 kbit/s mono, made with ffmpeg/lame) fed like a host does it: 32 bytes per DREQ, then the
-//              2052 fill bytes.
+//              2052 fill bytes. FLAC (files from tools/make_test_flac.py): the frame decoder bit for
+//              bit against the samples of tests/data/tri48.flac, incomplete and damaged frames,
+//              and tests/data/sine96.flac (96 kHz/24 bit) through the chip: header registers,
+//              decimation to 48 kHz, pitch, level, all samples decoded.
 // Owner:       afoe / ada
-// Version:     0.10
+// Version:     0.20
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -16,6 +19,7 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-11-28| 0.10| Initial version                                                          | ada
+// 26-11-29| 0.20| FLAC tests                                                               | ada
 //---------+-----+--------------------------------------------------------------------------+------
 
 #include "vs1053.h"
@@ -159,6 +163,21 @@ static void test_wav(void)
     CHECK(peak(out, 0, 14400) == 0, "VOL 0xFE: not silent");
 }
 
+/* Whole file into buf, 2052 fill bytes after it; returns the file length (0 if missing). */
+static uint32_t load(const char *name, uint8_t *buf, uint32_t max)
+{
+    FILE    *f = fopen(name, "rb");
+    uint32_t len;
+    if (!f) {
+        CHECK(0, "%s not found (run from the vs1053 directory)", name);
+        return 0;
+    }
+    len = (uint32_t)fread(buf, 1, max - VS1053_FILL_BYTES, f);
+    fclose(f);
+    memset(buf + len, 0, VS1053_FILL_BYTES);
+    return len;
+}
+
 static void test_mp3(void)
 {
     static const uint8_t fill[VS1053_FILL_BYTES];
@@ -191,11 +210,111 @@ static void test_mp3(void)
     CHECK(chip.decoded >= 44100u, "MP3: only %u frames decoded", (unsigned)chip.decoded);
 }
 
+/* Samples of tests/data/tri48.flac, same formula as tools/make_test_flac.py. */
+static void tri48_sample(uint32_t i, uint32_t *x, int32_t *l, int32_t *r)
+{
+    uint32_t t = i % 200u;
+    int32_t  v = (int32_t)(t < 100u ? t : 200u - t);
+    *x = *x * 1103515245u + 12345u;
+    *l = v * 600 - 30000 + (int32_t)((*x >> 16) & 0x3Fu) - 32;
+    *r = (100 - v) * 300 - 15000 + (int32_t)((*x >> 8) & 0x3Fu) - 32;
+}
+
+static void test_flacdec(void)
+{
+    static flacdec_frame_t fr;
+    flacdec_info_t in;
+    uint32_t       len = load("tests/data/tri48.flac", file, sizeof(file));
+    uint32_t       pos = 4;
+    uint32_t       x   = 1;
+    uint32_t       n   = 0;
+    uint32_t       used;
+    unsigned       frames = 0;
+    unsigned       wrong  = 0;
+    int            last   = 0;
+
+    if (len == 0)
+        return;
+    CHECK(memcmp(file, "fLaC", 4) == 0, "tri48.flac: no fLaC marker");
+    memset(&in, 0, sizeof(in));
+    while (!last && pos + 4u < len) {                  /* metadata blocks                     */
+        uint32_t size = ((uint32_t)file[pos + 1] << 16) | ((uint32_t)file[pos + 2] << 8) | file[pos + 3];
+        last = (file[pos] & 0x80u) != 0;
+        if ((file[pos] & 0x7Fu) == 0)
+            CHECK(flacdec_streaminfo(&in, file + pos + 4, size) == FLACDEC_OK, "STREAMINFO");
+        pos += 4u + size;
+    }
+    CHECK(in.rate == 48000u && in.channels == 2u && in.bps == 16u && in.total == 4608u &&
+          in.max_block == 1152u, "STREAMINFO %u Hz %u ch %u bit %u samples, block %u",
+          (unsigned)in.rate, in.channels, in.bps, (unsigned)in.total, (unsigned)in.max_block);
+
+    /* a frame cut short wants more input; a damaged byte fails the CRC */
+    CHECK(flacdec_frame(&fr, &in, file + pos, len - pos, &used) == FLACDEC_OK, "first frame");
+    CHECK(flacdec_frame(&fr, &in, file + pos, used - 1u, &n) == FLACDEC_MORE, "short frame not MORE");
+    file[pos + used / 2u] ^= 0x10u;
+    CHECK(flacdec_frame(&fr, &in, file + pos, len - pos, &n) == FLACDEC_BAD, "damaged frame not BAD");
+    file[pos + used / 2u] ^= 0x10u;
+    CHECK(flacdec_sync(file + len, VS1053_FILL_BYTES) == VS1053_FILL_BYTES - 1u, "sync in zeros");
+
+    n = 0;
+    while (pos < len) {
+        uint32_t i;
+        if (flacdec_frame(&fr, &in, file + pos, len - pos, &used) != FLACDEC_OK) {
+            CHECK(0, "tri48.flac: frame %u at %u not decoded", frames, (unsigned)pos);
+            return;
+        }
+        for (i = 0; i < fr.block; i++, n++) {
+            int32_t l;
+            int32_t r;
+            tri48_sample(n, &x, &l, &r);
+            if (fr.ch[0][i] != l || fr.ch[1][i] != r)
+                wrong++;
+        }
+        pos += used;
+        frames++;
+    }
+    CHECK(frames == 4u && n == 4608u, "tri48.flac: %u frames, %u samples", frames, (unsigned)n);
+    CHECK(wrong == 0, "tri48.flac: %u samples differ", wrong);
+}
+
+static void test_flac(void)
+{
+    uint32_t len = load("tests/data/sine96.flac", file, sizeof(file));
+    uint32_t sent;
+    int      c;
+    int      p;
+
+    if (len == 0)
+        return;
+    vs1053_init(&chip);
+    sent = play(file, len + VS1053_FILL_BYTES, out, 600);
+    CHECK(sent == len + VS1053_FILL_BYTES, "FLAC: only %u of %u bytes taken", (unsigned)sent,
+          (unsigned)(len + VS1053_FILL_BYTES));
+    CHECK(vs1053_sci_read(&chip, VS1053_SCI_HDAT1) == 0x664C, "FLAC: HDAT1 %04X",
+          vs1053_sci_read(&chip, VS1053_SCI_HDAT1));
+    CHECK(vs1053_sci_read(&chip, VS1053_SCI_AUDATA) == (48000u | 1u), "FLAC: AUDATA %04X",
+          vs1053_sci_read(&chip, VS1053_SCI_AUDATA));
+    c = crossings(out, 4800, 7200);                    /* 0.1 .. 0.25 s, 1 kHz                */
+    CHECK(c >= 149 && c <= 151, "FLAC: %d crossings in 0.15 s, expected 150", c);
+    p = peak(out, 4800, 7200);                         /* 24 bit 8192*256 -> 16 bit 8192      */
+    CHECK(p >= 8000 && p <= 8192, "FLAC: peak %d, expected about 8192", p);
+    CHECK(chip.decoded == 12000u, "FLAC: %u frames decoded, expected 12000 (24000 at 96 kHz / 2)",
+          (unsigned)chip.decoded);
+    /* the fill bytes are skipped as "no frame"; the last byte stays (could start a sync code) */
+    CHECK(chip.format == VS1053_FMT_FLAC && chip.fstage_len <= 1u && chip.sdi_len == 0,
+          "FLAC: fill bytes not consumed (stage %u, SDI %u)", (unsigned)chip.fstage_len,
+          (unsigned)chip.sdi_len);
+    vs1053_sci_write(&chip, VS1053_SCI_MODE, VS1053_SM_SDINEW | VS1053_SM_CANCEL);
+    CHECK(chip.format == VS1053_FMT_NONE && vs1053_dreq(&chip), "FLAC: SM_CANCEL ends the stream");
+}
+
 int main(void)
 {
     test_reset_sdi();
     test_wav();
     test_mp3();
+    test_flacdec();
+    test_flac();
     if (failures) {
         printf("test_vs1053: %d FAILED\n", failures);
         return 1;
