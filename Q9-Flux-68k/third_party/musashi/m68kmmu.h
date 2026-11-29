@@ -315,11 +315,31 @@ uint pmmu_translate_addr(uint addr_in)
 
 */
 
+/* Q9: MC68030UM 9.7.5.3, TC consistency when translation is enabled. */
+static int q9_pmmu_tc_valid(uint tc)
+{
+    uint ps = (tc >> 20) & 15, total = ps + ((tc >> 16) & 15);
+    int shift;
+    if (ps < 8) return 0;
+    for (shift = 12; shift >= 0; shift -= 4) {
+        uint bits = (tc >> shift) & 15;
+        if (!bits) break;
+        total += bits;
+    }
+    return total == 32;
+}
+
 void m68881_mmu_ops(void)
 {
 	uint16 modes;
 	uint32 ea = m68ki_cpu.ir & 0x3f;
 	uint64 temp64;
+
+	/* Q9: 68030 MMU instructions are privileged (MC68030UM 9.8). */
+	if (CPU_TYPE == CPU_TYPE_030 && !FLAG_S) {
+		m68ki_exception_privilege_violation();
+		return;
+	}
 
 	// catch the 2 "weird" encodings up front (PBcc)
 	if ((m68ki_cpu.ir & 0xffc0) == 0xf0c0)
@@ -391,7 +411,17 @@ void m68881_mmu_ops(void)
 				{
 					switch ((modes>>13) & 0x7)
 					{
-						case 0:	// MC68030/040 form with FD bit
+						case 0: /* Q9: 68030 TT0/TT1, PRM p. 6-50 */
+							if (CPU_TYPE == CPU_TYPE_030) {
+								uint *tt = ((modes >> 10) & 7) == 2 ? &m68ki_cpu.mmu_tt0 :
+								           ((modes >> 10) & 7) == 3 ? &m68ki_cpu.mmu_tt1 : NULL;
+								if (!tt || (modes & 0xff)) { m68ki_exception_illegal(); return; }
+								if (modes & 0x200) WRITE_EA_32(ea, *tt);
+								else *tt = READ_EA_32(ea);
+								/* FD/ATC behaviour will be implemented with the ATC (P8). */
+								break;
+							}
+							/* Other CPU types retain the existing upstream behaviour. */
 						case 2:	// MC68881 form, FD never set
 							if (modes & 0x200)
 							{
@@ -421,6 +451,15 @@ void m68881_mmu_ops(void)
 									case 0:	// translation control register
 										m68ki_cpu.mmu_tc = READ_EA_32(ea);
 
+										/* Q9: invalid TC is retained with E cleared; vector 56
+										 * is a post-instruction exception (MC68030UM 8.1.10). */
+										if (CPU_TYPE == CPU_TYPE_030 && (m68ki_cpu.mmu_tc & 0x80000000u) &&
+										    !q9_pmmu_tc_valid(m68ki_cpu.mmu_tc)) {
+											m68ki_cpu.mmu_tc &= ~0x80000000u;
+											m68ki_cpu.pmmu_enabled = 0;
+											m68ki_exception_trap(56);
+											break;
+										}
 										if (m68ki_cpu.mmu_tc & 0x80000000)
 										{
 											m68ki_cpu.pmmu_enabled = 1;
@@ -435,12 +474,18 @@ void m68881_mmu_ops(void)
 										temp64 = READ_EA_64(ea);
 										m68ki_cpu.mmu_srp_limit = (temp64>>32) & 0xffffffff;
 										m68ki_cpu.mmu_srp_aptr = temp64 & 0xffffffff;
+										/* Q9: DT=0 raises a post-instruction configuration exception. */
+										if (CPU_TYPE == CPU_TYPE_030 && !(m68ki_cpu.mmu_srp_limit & 3))
+											m68ki_exception_trap(56);
 										break;
 
 									case 3:	// CPU root pointer
 										temp64 = READ_EA_64(ea);
 										m68ki_cpu.mmu_crp_limit = (temp64>>32) & 0xffffffff;
 										m68ki_cpu.mmu_crp_aptr = temp64 & 0xffffffff;
+										/* Q9: DT=0 raises a post-instruction configuration exception. */
+										if (CPU_TYPE == CPU_TYPE_030 && !(m68ki_cpu.mmu_crp_limit & 3))
+											m68ki_exception_trap(56);
 										break;
 
 									default:
@@ -453,11 +498,11 @@ void m68881_mmu_ops(void)
 						case 3:	// MC68030 to/from status reg
 							if (modes & 0x200)
 							{
-								WRITE_EA_32(ea, m68ki_cpu.mmu_sr);
+								WRITE_EA_16(ea, m68ki_cpu.mmu_sr);
 							}
 							else
 							{
-								m68ki_cpu.mmu_sr = READ_EA_32(ea);
+								m68ki_cpu.mmu_sr = READ_EA_16(ea);
 							}
 							break;
 

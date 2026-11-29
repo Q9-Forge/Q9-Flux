@@ -7,7 +7,7 @@ import argparse
 import struct
 from pathlib import Path
 
-from patch_pks_descriptor import module_name, module_size, os9_crc, stored_crc
+from patch_pks_descriptor import module_name, module_size, q9_crc, stored_crc
 
 
 HEADER_SIZE = 48
@@ -33,7 +33,7 @@ def find_module(data: bytes, wanted: str) -> tuple[int, int]:
 
 
 def verify(module: bytes) -> None:
-    if os9_crc(module) != (0x80, 0x0F, 0xE3):
+    if q9_crc(module) != (0x80, 0x0F, 0xE3):
         raise ValueError("module CRC invalid")
     parity = 0
     for index in range(0, PARITY_OFFSET + 2, 2):

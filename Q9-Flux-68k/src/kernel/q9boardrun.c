@@ -1,5 +1,5 @@
 //════════════════════════════════════════════════════════════════════════════════════════════════
-// File:   q9boardrun.c                                                                      Ver. 2.00
+// File:   q9boardrun.c                                                                      Ver. 2.30
 // Owner:  AF
 // Desc.:  Implementierung des Board-Boot-Runners, siehe q9boardrun.h.
 //
@@ -40,6 +40,14 @@
 //         │      │ "cpu" (boardcfg.h) auf q9_cpu_type_t ab und reicht ihn an q9_m68krt_init()      │
 //         │      │ durch -- macht die CPU-Typ-Wahl config-steuerbar statt nur per versteckter      │
 //         │      │ Q9_CPU=ec030-Env-Var                                                            │
+// 26-11-28│ 2.10 │ YM2151-Soundchip ($FFFFB000, IRQ 1) mit Host-Tonausgabe (Q9_AUDIO=0:      │ Ada
+//         │      │ stumm); IRQ je Runde = hoechstes anstehendes Level statt "letzter        │
+//         │      │ Aufruf gewinnt" (i82786/YM2151 liegen unter dem Timer, s. Hauptschleife) │
+// 26-11-28│ 2.20 │ VS1053b-Decoder ($FFFF5000, IRQ 1); Host-Mischer (mixer.h) fuer alle       │ Ada
+//         │      │ Klangquellen, je Runde vor den Geraete-Polls; Klangregler LMC1992 an      │
+//         │      │ $FFFF6000 als Nachbearbeiter und Quellenwahl des Mischers                  │
+// 26-11-28│ 2.30 │ Gravis UltraSound GF1 ($FFFF7000, IRQ 1) als dritte Klangquelle;           │ Ada
+//         │      │ Q9_AUDIO_WAV=<datei> schneidet die Summe als WAV mit (auch stumm)          │
 //═════════╧══════╧════════════════════════════════════════════════════════════════════════╧══════
 #include "q9boardrun.h"
 #include "q9board.h"
@@ -54,6 +62,8 @@
 #include "../devices/nic/q9nic.h"
 #include "../devices/mc6845/mc6845.h"                  /* 5.24: MC6845-CRT-Controller             */
 #include "../devices/framebuf/framebuf.h"              /* 5.26: VRAM-Geraet                       */
+#include "../devices/i82786/q9_i82786.h"               /* Intel A82786 Graphics Coprocessor       */
+#include "../devices/audioout/mixer.h"                 /* Host-Mischer der Klangquellen           */
 #include "../devices/videobridge/videobridge.h"        /* 5.27: Host-Video-Bridge                  */
 #include "devreg.h"
 #include "boardcfg.h"
@@ -77,6 +87,7 @@ static uint32_t board_ram_bytes = BOARD_RAM_DEFAULT;
 static uint8_t *board_ram;                        /* board_ram_bytes, s. o. */
 static uint8_t board_rom[BOARD_ROM_MAX];
 static uint8_t board_vram[Q9_FRAMEBUF_MAX_SIZE];       /* 5.26: VRAM-Backing, s. framebuf.h        */
+static uint8_t board_gdp_vram[Q9_I82786_DEFAULT_VRAM_SIZE]; /* Intel A82786 VRAM (2 MB static)     */
 
 volatile int q9_dbg_dump_requested = 0;                /* s. q9boardrun.h */
 volatile int q9_dbg_resume_requested = 0;
@@ -416,17 +427,53 @@ static void dbg_dump_q9kernel_extras(q9_board_t *b, FILE *f)
 
     {   /* F$Fork scratch fields: distinguish a failed lookup/allocation from
            a child that was created but never reached its entry point. */
-        fprintf(f, "F$Fork-Trace: type=%08x addmem=%08x params=%08x paths=%08x prio=%08x name=%08x param=%08x child=%08x error=%08x success=%08x\n",
+        uint32_t name_ptr = q9_board_read32(b, 0x128cu);
+        uint32_t flink_a0 = q9_board_read32(b, 0x15414cu);
+        char name_str[32] = "";
+        char flink_str[32] = "";
+        if (name_ptr && name_ptr < 0x1000000u) {
+            uint32_t ni;
+            for (ni = 0; ni < 31u; ni++) {
+                uint8_t c = q9_board_read8(b, name_ptr + ni);
+                if (c < 0x20u || c > 0x7eu) break;
+                name_str[ni] = (char)c; name_str[ni+1] = 0;
+            }
+        }
+        if (flink_a0 && flink_a0 < 0x1000000u) {
+            uint32_t ni;
+            for (ni = 0; ni < 31u; ni++) {
+                uint8_t c = q9_board_read8(b, flink_a0 + ni);
+                if (c < 0x20u || c > 0x7eu) break;
+                flink_str[ni] = (char)c; flink_str[ni+1] = 0;
+            }
+        }
+        fprintf(f, "F$Fork-Trace: type=%08x addmem=%08x params=%08x paths=%08x prio=%08x name=%08x (\"%s\") param=%08x child=%08x error=%08x success=%08x\n",
                 (unsigned)q9_board_read32(b, 0x1278u),
                 (unsigned)q9_board_read32(b, 0x127cu),
                 (unsigned)q9_board_read32(b, 0x1280u),
                 (unsigned)q9_board_read32(b, 0x1284u),
                 (unsigned)q9_board_read32(b, 0x1288u),
-                (unsigned)q9_board_read32(b, 0x128cu),
+                (unsigned)name_ptr,
+                name_str,
                 (unsigned)q9_board_read32(b, 0x1290u),
                 (unsigned)q9_board_read32(b, 0x1294u),
                 (unsigned)q9_board_read32(b, 0x1298u),
                 (unsigned)q9_board_read32(b, 0x129cu));
+        fprintf(f, "F$Link-Name:  a0=%08x (\"%s\")\n", (unsigned)flink_a0, flink_str);
+        if (flink_a0 >= 16u) {
+            uint32_t base = flink_a0 - 16u;
+            uint32_t di;
+            fprintf(f, "  Mem around F$Link a0 (%08x):\n   ", (unsigned)base);
+            for (di = 0; di < 32u; di++) fprintf(f, " %02x", q9_board_read8(b, base + di));
+            fputc('\n', f);
+        }
+        if (name_ptr >= 16u) {
+            uint32_t base = name_ptr - 16u;
+            uint32_t di;
+            fprintf(f, "  Mem around F$Fork a0 (%08x):\n   ", (unsigned)base);
+            for (di = 0; di < 32u; di++) fprintf(f, " %02x", q9_board_read8(b, base + di));
+            fputc('\n', f);
+        }
     }
 
     {   /* F$Chain scratch: zeigt den Aufbau des neuen Prozessblocks und die
@@ -565,7 +612,7 @@ static void dbg_dump_q9kernel_extras(q9_board_t *b, FILE *f)
 
         fprintf(f, "Treiber-Statik V_STAT=%08x:\n", (unsigned)vstat);
         if (vstat) {
-            for (r = 0; r < 0x90u; r += 16u) {
+            for (r = 0; r < 0x140u; r += 16u) {
                 unsigned c;
                 fprintf(f, "  +%02x:", (unsigned)r);
                 for (c = 0; c < 16u; c++) {
@@ -1108,6 +1155,19 @@ static void dbg_dump_kernel_globals(q9_board_t *b, q9_cpu_type_t cpu_type)
         fprintf(f, "  RX-FIFO: count=%u head=%u tail=%u overflow=%u\n",
                 (unsigned)b->uart_rx_count, (unsigned)b->uart_rx_head,
                 (unsigned)b->uart_rx_tail, (unsigned)b->uart_rx_overflow);
+        {
+            extern uint8_t  q9_dbg_rhra_log[];
+            extern uint32_t q9_dbg_rhra_pc[];
+            extern uint32_t q9_dbg_rhra_count;
+            uint32_t rk, rstart = (q9_dbg_rhra_count > 32u) ? (q9_dbg_rhra_count - 32u) : 0u;
+            fprintf(f, "  RHRA reads: %u gesamt. Letzte %u:\n", (unsigned)q9_dbg_rhra_count, (unsigned)(q9_dbg_rhra_count - rstart));
+            for (rk = rstart; rk < q9_dbg_rhra_count && rk < 512u; rk++) {
+                fprintf(f, "    [%3u] ch=0x%02x ('%c') pc=0x%08x\n",
+                        (unsigned)rk, (unsigned)q9_dbg_rhra_log[rk],
+                        (q9_dbg_rhra_log[rk] >= 32 && q9_dbg_rhra_log[rk] < 127) ? q9_dbg_rhra_log[rk] : '.',
+                        (unsigned)q9_dbg_rhra_pc[rk]);
+            }
+        }
         fputs("  Polling-Tabelle (belegte Eintraege):\n", f);
         for (i = 0; i < 16u; i++) {
             uint32_t e   = 0x1500u + i * 20u;
@@ -1678,6 +1738,13 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
     static q9_nic_t nic;                           /* 5.11: QUICC-Ethernet (SCC1)            */
     static q9_mc6845_t crtc;                           /* 5.24: MC6845-CRT-Controller             */
     static q9_framebuf_t fb;                            /* 5.26: VRAM-Geraet                       */
+    static q9_i82786_t   gdp;                           /* Intel A82786 Graphics Coprocessor       */
+    static q9_ym2151_t   opm;                           /* Yamaha YM2151 FM-Soundchip              */
+    static q9_audioout_t audio;                         /* Host-Tonausgabe                         */
+    static q9_mixer_t    mixer;                         /* Host-Mischer: YM2151 + VS1053b          */
+    static q9_vs1053_t   vsd;                           /* VLSI VS1053b MP3/WAV-Decoder            */
+    static q9_lmc1992_t  tone;                          /* Klangregler (LMC1992-Art)               */
+    static q9_gf1_t      gus;                           /* Gravis UltraSound GF1 (1 MB DRAM)       */
     static q9_clut_t  clut;                             /* 5.29-Nachtrag: CLUT-Geraet               */
     static q9_videobridge_t videobridge;                /* 5.27: Host-Video-Bridge                  */
     static q9_cf_t    cf_extra[Q9_CFG_MAX_CF];
@@ -1835,6 +1902,33 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
     q9_m68krt_attach_framebuf(&fb);                     /* 5.26: VRAM-Fenster $FD000000           */
     q9_clut_init(&clut);                                /* 5.29-Nachtrag: CLUT, Identitaets-Graustufe */
     q9_m68krt_attach_clut(&clut);                       /* 5.29-Nachtrag: CLUT-Fenster $FFFFA010  */
+    q9_i82786_init(&gdp, board_gdp_vram, sizeof(board_gdp_vram));
+    q9_m68krt_attach_i82786(&gdp);                      /* Intel A82786 Fenster $FC000000         */
+    {
+        /* YM2151 an $FFFFB000, Ton ueber den Lautsprecher des Wirts. Q9_AUDIO=0 schaltet nur die
+           Ausgabe ab -- der Chip samt Timer-IRQ laeuft dann stumm weiter. */
+        const char *audio_env  = getenv("Q9_AUDIO");
+        int         want_audio = !(audio_env && audio_env[0] == '0');
+        if (want_audio && q9_audioout_open(&audio, Q9_AUDIOOUT_RATE) != 0)
+            fprintf(stderr, "q9board: keine Tonausgabe auf diesem Wirtssystem -- YM2151 laeuft stumm.\r\n");
+        q9_mixer_init(&mixer, want_audio ? &audio : NULL);
+        q9_ym2151_init(&opm);
+        q9_mixer_add(&mixer, q9_ym2151_render, &opm);
+        q9_m68krt_attach_ym2151(&opm);                  /* YM2151 Fenster $FFFFB000, IRQ 1        */
+        q9_vs1053_init(&vsd);
+        q9_mixer_add(&mixer, q9_vs1053_render, &vsd);
+        q9_m68krt_attach_vs1053(&vsd);                  /* VS1053b Fenster $FFFF5000, IRQ 1       */
+        q9_gf1_init(&gus);
+        q9_mixer_add(&mixer, q9_gf1_render, &gus);
+        q9_m68krt_attach_gf1(&gus);                     /* GF1 Fenster $FFFF7000, IRQ 1           */
+        q9_lmc1992_init(&tone, &mixer);                 /* Quellen 0 YM2151, 1 VS1053b, 2 GF1     */
+        q9_m68krt_attach_lmc1992(&tone);                /* Klangregler Fenster $FFFF6000          */
+        {
+            const char *wav = getenv("Q9_AUDIO_WAV");   /* Mitschnitt der Summe, auch stumm       */
+            if (wav && wav[0] && q9_mixer_record(&mixer, wav) != 0)
+                fprintf(stderr, "q9board: Q9_AUDIO_WAV %s nicht anlegbar\r\n", wav);
+        }
+    }
 
     /* 5.18-Fortsetzung: NACH allen attach_*-Aufrufen, VOR dem ersten CPU-Zyklus -- prueft die
        vollstaendige Registry auf echte Adressueberlappungen (s. Funktionskommentar oben). */
@@ -1854,6 +1948,8 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
             fprintf(stderr, "q9board: Q9-Frame-Video-Bridge (TCP %u/UDP %u) konnte nicht gestartet werden -- "
                              "Emulation laeuft trotzdem weiter (rein additiver Host-Dienst).\r\n",
                     vb_tcp_port, vb_udp_port);
+        } else {
+            q9_videobridge_attach_i82786(&videobridge, &gdp);
         }
     }
     cpu.reset(cpu.ctx);                                 /* Reset-Vektoren kommen aus dem ROM      */
@@ -1930,17 +2026,27 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
                s. Kommentare in q9_m68krt_attach_board/attach_nic) ist deshalb bewusst
                aufsteigend nach IRQ-Level gehalten, damit bei gleichzeitig anstehenden Interrupts
                am Ende dieser Schleife das hoechste Level uebrig bleibt -- genau wie vor 5.17. */
+            /* 2026-11-28: nicht mehr "letzter Aufruf gewinnt", sondern einmal das HOECHSTE anstehende
+               Level setzen -- i82786 (2) und YM2151 (1, level-held, steht oft an) werden NACH dem
+               Timer (6) registriert und haetten dessen Runden-Puls sonst ueberschrieben, wenn die
+               CPU ihn nicht sofort annehmen kann (Maske >= 6). Ergebnis wie die bisher geforderte
+               aufsteigende Registrierungsreihenfolge, nur unabhaengig von ihr. */
+            q9_mixer_poll(&mixer, now_ms);               /* Klang + Chip-Zeit (Timer, Decoder)   */
             irq = 0;
             {
                 int i, n = q9_devreg_count();
+                int level = 0;
                 for (i = 0; i < n; i++) {
                     q9_device_t *d = q9_devreg_get(i);
                     q9_device_poll(d, now_ms);
                     if (q9_device_irq_pending(d)) {
-                        cpu.set_irq(cpu.ctx, d->irq_level);
+                        if (d->irq_level > level)
+                            level = d->irq_level;
                         irq = 1;
                     }
                 }
+                if (level > 0)
+                    cpu.set_irq(cpu.ctx, level);
             }
 
             q9_videobridge_poll(&videobridge, now_ms);      /* 5.27: nichtblockierend, s. videobridge.h */
@@ -1978,5 +2084,5 @@ int q9_board_boot(const char *rom_path, const char *cf_path, const char *net_mod
 }
 
 //────────────────────────────────────────────────────────────────────────────────────────────────
-// EOF q9boardrun.c                                                                          Ver. 1.90
+// EOF q9boardrun.c                                                                          Ver. 2.30
 //────────────────────────────────────────────────────────────────────────────────────────────────

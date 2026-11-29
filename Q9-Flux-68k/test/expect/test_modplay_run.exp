@@ -1,0 +1,103 @@
+#!/usr/bin/expect -f
+# Boot-Test fuer den GF1-Treiber (Q9-Port SCF/gf1.a, Deskriptor gus) und den MOD-Player
+# modplay (SCF/modplay.a): OS-9 booten, gf1/gus laden,
+#   1. /dd/MUSIC/test.mod (eigene Test-MOD: 5 Samples, 2 Muster, Musterabbruch D00 in Zeile 48
+#      von Muster 1, Speed 6, 125 BPM -> 113 Zeilen x 6 Ticks x 20 ms = 13,56 s) ganz abspielen:
+#      Infozeile und gemessene Dauer (prueft Tick-Timer, Effekt D und das Songende)
+#   2. test.mod nach 3 s mit ^C abbrechen
+# Ton ueber den Lautsprecher des Wirts (Q9_AUDIO=0: stumm; Q9_AUDIO_WAV=<datei> schneidet mit).
+#
+# VORAUSSETZUNG auf dem Image (Module jeweils mit `os9 attr -e`):
+#   /dd/CMDS/BOOTOBJS/gf1, /dd/CMDS/BOOTOBJS/gus, /dd/CMDS/modplay, /dd/MUSIC/test.mod
+#
+# Aufruf: test/expect/test_modplay_run.exp [<image> [<rom>]]
+
+set script_dir [file dirname [file normalize [info script]]]
+cd [file normalize "$script_dir/../.."]
+
+set timeout 90
+set send_slow {1 .003}
+file mkdir test/expect/results
+log_file -noappend test/expect/results/test_modplay_run_result.txt
+
+set image [lindex $argv 0]
+if {$image eq ""} { set image /Volumes/SSD1TB/projects/Q9-Forge/Q9-Images/cf_images/OS9SYS_Ada.hda }
+set rom [lindex $argv 1]
+if {$rom eq ""} { set rom /Volumes/SSD1TB/projects/MWOS/OS9/68030/PORTS/Q9/CMDS/BOOTOBJS/ROMBUG/romimage.dev.running.BIN }
+
+proc login {} {
+    set timeout 60
+    expect "devices online"
+    set timeout 20
+    set logged_in 0
+    for {set i 0} {$i < 10 && !$logged_in} {incr i} {
+        expect {
+            "User name?:" { sleep 2; send -s "super\r"; exp_continue }
+            -re {Password[^\r\n]*:} { sleep 2; send -s "Al35uUbC\r"; exp_continue }
+            -re {[#$] ?$} { set logged_in 1 }
+            timeout { send "\r" }
+        }
+    }
+    if {!$logged_in} { send_log "\n<<<LOGIN FEHLGESCHLAGEN>>>\n"; exit 1 }
+}
+
+proc shell {cmd} {
+    sleep 1
+    send -s "$cmd\r"
+    expect -re {[#$] ?$}
+}
+
+set pass 1
+spawn ./build/macos/q9.exe --rom $rom --cf $image
+login
+
+send_log "\n=== Treiber laden ===\n"
+shell "load /dd/CMDS/BOOTOBJS/gf1"
+shell "load /dd/CMDS/BOOTOBJS/gus"
+
+send_log "\n=== modplay test.mod ===\n"
+sleep 1
+send -s "/dd/CMDS/modplay /dd/MUSIC/test.mod\r"
+set timeout 20
+expect {
+    "modplay: Q9 GF1 Test - 2 Muster, 2 Positionen" { set t0 [clock milliseconds] }
+    -re {modplay: [^\r\n]*\r} { send_log "\n<<<FALSCHE INFOZEILE>>>\n"; set pass 0 }
+    timeout { send_log "\n<<<KEINE INFOZEILE>>>\n"; set pass 0 }
+}
+if {$pass} {
+    set timeout 40
+    expect {
+        "modplay: Ende" {
+            set dt [expr {([clock milliseconds] - $t0) / 1000.0}]
+            send_log "\n<<<Dauer [format %.2f $dt] s (erwartet 13,56)>>>\n"
+            if {$dt < 13.0 || $dt > 14.5} { set pass 0 }
+        }
+        -re {modplay: (keine|abgebrochen|Samples)[^\r\n]*\r} { set pass 0 }
+        timeout { send_log "\n<<<TIMEOUT>>>\n"; set pass 0 }
+    }
+    expect -re {[#$] ?$}
+}
+
+send_log "\n=== modplay, Abbruch mit ^C nach 3 s ===\n"
+sleep 1
+send -s "/dd/CMDS/modplay /dd/MUSIC/test.mod\r"
+set timeout 20
+expect "Positionen"
+sleep 3
+send "\x03"
+expect {
+    "modplay: abgebrochen" { }
+    timeout { send_log "\n<<<KEIN ABBRUCH>>>\n"; set pass 0 }
+}
+expect -re {[#$] ?$}
+
+send_log "\n<<<HOST-ESCAPE, EMULATOR BEENDEN>>>\n"
+send "\x1d"
+expect eof
+
+if {$pass} {
+    send_log "\n<<<TEST PASS>>>\n"
+    exit 0
+}
+send_log "\n<<<TEST FAIL>>>\n"
+exit 1

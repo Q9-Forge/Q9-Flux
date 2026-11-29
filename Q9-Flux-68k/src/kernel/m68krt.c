@@ -600,7 +600,7 @@ static void q9_dbg_instr_hook(unsigned int pc)
     if (q9_dbg_tr_fill < Q9_DBG_TR_SIZE) {
         q9_dbg_tr_fill++;
     }
-    if (pc < 0x1000u) {
+    if (pc < 0x400u) {
         q9_dbg_tr_frozen = 1;
     }
     {   /* Freeze auf einen frei waehlbaren SP-Wert (Q9_FREEZE_SP, 2026-10-02).
@@ -1150,7 +1150,7 @@ static unsigned g_classify_seen_mask  = 0;
 
 /* pkdvr-Diagnose (2026-07-15): Modulname am Zeiger `addr` OS-9-typisch lesen (letztes Zeichen
    hat Bit 7 gesetzt, kein NUL-Terminator im Speicher) -- fuer F$Link/F$Load-Namen (A0). */
-static void m68krt_read_os9_name(uint32_t addr, char *out, int outsz)
+static void m68krt_read_q9_name(uint32_t addr, char *out, int outsz)
 {
     int i = 0;
     while (i < outsz - 1) {
@@ -1275,7 +1275,7 @@ static int m68krt_trap_trace_callback(int trap)
            docs/re_telnetdc/OPTION_B_STATUS.md). A0 = Modulname bei beiden Aufrufen. */
         if (callcode == 0x00 || callcode == 0x01) {
             char name[16];
-            m68krt_read_os9_name(m68k_get_reg(NULL, M68K_REG_A0), name, sizeof(name));
+            m68krt_read_q9_name(m68k_get_reg(NULL, M68K_REG_A0), name, sizeof(name));
             /* 2026-08-10 (Claude, dynamic-load-Untersuchung Kernel/IOMan): Namensfilter fuer
                "modulecall" aufgeweitet -- vorher nur smb/soc/spf-Praefix (pkdvr-Diagnose-Kontext),
                jetzt JEDER Modulname, sobald Q9_TRAP_TRACE_ALL gesetzt ist. Alte pk*-"linkname"-
@@ -1338,7 +1338,7 @@ static int m68krt_trap_trace_callback(int trap)
                 (callcode == 0x80 || callcode == 0x83 || callcode == 0x84 ||
                  callcode == 0x86 || callcode == 0x87)) {
                 char path[96];
-                m68krt_read_os9_name(m68k_get_reg(NULL, M68K_REG_A0), path, sizeof(path));
+                m68krt_read_q9_name(m68k_get_reg(NULL, M68K_REG_A0), path, sizeof(path));
                 fprintf(g_trap_trace_fp, "path callcode=%04x a0=%08x path=%s\n",
                         callcode, m68k_get_reg(NULL, M68K_REG_A0), path);
                 if (callcode == 0x80 || callcode == 0x84) {
@@ -1395,6 +1395,7 @@ static int m68krt_trap_trace_callback(int trap)
                     m68k_get_reg(NULL, M68K_REG_D2), m68k_get_reg(NULL, M68K_REG_D3),
                     m68k_get_reg(NULL, M68K_REG_A0), m68k_get_reg(NULL, M68K_REG_A1));
             g_trap_trace_n++;
+            fflush(g_trap_trace_fp);
             if (callcode == 0x53) {
                 /* pkdvr-Diagnose (2026-07-15): Rueckgabewert (D0=Fehlercode, D1=Ergebnis/
                    gelesener Event-Wert) mitschneiden -- noetig, um z.B. Ev$Read-Werte oder
@@ -1548,6 +1549,12 @@ static void m68krt_watch_pc_callback(unsigned int pc)
                 m68k_get_reg(NULL, M68K_REG_D2), m68k_get_reg(NULL, M68K_REG_D3),
                 m68k_get_reg(NULL, M68K_REG_A0), m68k_get_reg(NULL, M68K_REG_A1));
         g_trap_trace_n++;
+        if (g_itrace_budget && !g_itrace_armed) {
+            g_itrace_armed = 1;
+            g_itrace_left  = g_itrace_budget;
+            fprintf(g_trap_trace_fp, "itrace armed by watch_pc at %08x for %ld insns\n", pc, g_itrace_left);
+            fflush(g_trap_trace_fp);
+        }
     }
     /* pkdvr-Diagnose (2026-07-15): Rueckkehrpunkt eines zuvor geloggten F$Event-Traps erreicht --
        D0/D1 jetzt sind der Rueckgabewert (D0=0 Erfolg/sonst Fehlercode, D1=Ergebnis bei
@@ -1918,6 +1925,136 @@ void q9_m68krt_attach_framebuf(q9_framebuf_t *fb)
                                                         /* hier ohnehin nie, s. devreg.h/m68krt.c    */
         d.vt         = &q9_devtype_framebuf;
         d.state      = fb;
+        q9_devreg_add(d);
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_m68krt_attach_i82786
+// Description: Register the Intel A82786 Graphics Coprocessor at Q9_I82786_BASE (0xFC000000)
+//              with IRQ level 2 and vector 0x80 (VCS OS-9 Windows V3.3 g.a).
+// Parameter:   q9_i82786_t *gdp                        initialized i82786 adapter state
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_m68krt_attach_i82786(q9_i82786_t *gdp)
+{
+    if (gdp) {
+        q9_device_t d;
+        memset(&d, 0, sizeof(d));
+        d.type       = "i82786";
+        d.name       = "gdp0";
+        d.base       = Q9_I82786_BASE;
+        d.size       = q9_i82786_size(gdp);
+        d.irq_level  = Q9_I82786_IRQ_LEVEL;
+        d.irq_vector = Q9_I82786_IRQ_VECTOR;
+        d.level_held = 1;
+        d.use_table  = 0;
+        d.vt         = &q9_devtype_i82786;
+        d.state      = gdp;
+        q9_devreg_add(d);
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_m68krt_attach_ym2151
+// Description: Register the Yamaha YM2151 sound chip at Q9_YM2151_BASE (0xFFFFB000, one I/O
+//              slot) with IRQ level 1 and vector 0x81; level-held until the timer flag is reset.
+// Parameter:   q9_ym2151_t *opm                        initialized YM2151 adapter state
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_m68krt_attach_ym2151(q9_ym2151_t *opm)
+{
+    if (opm) {
+        q9_device_t d;
+        memset(&d, 0, sizeof(d));
+        d.type       = "ym2151";
+        d.name       = "opm0";
+        d.base       = Q9_YM2151_BASE;
+        d.size       = Q9_YM2151_SIZE;
+        d.irq_level  = Q9_YM2151_IRQ_LEVEL;
+        d.irq_vector = Q9_YM2151_IRQ_VECTOR;
+        d.level_held = 1;
+        d.use_table  = 1;
+        d.vt         = &q9_devtype_ym2151;
+        d.state      = opm;
+        q9_devreg_add(d);
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_m68krt_attach_vs1053
+// Description: Register the VS1053b audio decoder at Q9_VS1053_BASE (0xFFFF5000, one I/O slot)
+//              with IRQ level 1 and vector 0x82; level-held while DREQ is high and enabled.
+// Parameter:   q9_vs1053_t *vs                         initialized VS1053b adapter state
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_m68krt_attach_vs1053(q9_vs1053_t *vs)
+{
+    if (vs) {
+        q9_device_t d;
+        memset(&d, 0, sizeof(d));
+        d.type       = "vs1053";
+        d.name       = "mp30";
+        d.base       = Q9_VS1053_BASE;
+        d.size       = Q9_VS1053_SIZE;
+        d.irq_level  = Q9_VS1053_IRQ_LEVEL;
+        d.irq_vector = Q9_VS1053_IRQ_VECTOR;
+        d.level_held = 1;
+        d.use_table  = 1;
+        d.vt         = &q9_devtype_vs1053;
+        d.state      = vs;
+        q9_devreg_add(d);
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_m68krt_attach_lmc1992
+// Description: Register the tone control (LMC1992 style) at Q9_LMC1992_BASE (0xFFFF6000, one
+//              I/O slot); no IRQ.
+// Parameter:   q9_lmc1992_t *tone                      initialized tone control adapter state
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_m68krt_attach_lmc1992(q9_lmc1992_t *tone)
+{
+    if (tone) {
+        q9_device_t d;
+        memset(&d, 0, sizeof(d));
+        d.type       = "lmc1992";
+        d.name       = "mix0";
+        d.base       = Q9_LMC1992_BASE;
+        d.size       = Q9_LMC1992_SIZE;
+        d.irq_level  = 0;
+        d.irq_vector = -1;
+        d.level_held = 0;
+        d.use_table  = 1;
+        d.vt         = &q9_devtype_lmc1992;
+        d.state      = tone;
+        q9_devreg_add(d);
+    }
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_m68krt_attach_gf1
+// Description: Register the Gravis UltraSound GF1 at Q9_GF1_BASE (0xFFFF7000, one I/O slot) with
+//              IRQ level 1 and vector 0x83; level-held while a timer/wave/ramp IRQ is pending.
+// Parameter:   q9_gf1_t *gus                           initialized GF1 adapter state
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_m68krt_attach_gf1(q9_gf1_t *gus)
+{
+    if (gus) {
+        q9_device_t d;
+        memset(&d, 0, sizeof(d));
+        d.type       = "gf1";
+        d.name       = "gus0";
+        d.base       = Q9_GF1_BASE;
+        d.size       = Q9_GF1_SIZE;
+        d.irq_level  = Q9_GF1_IRQ_LEVEL;
+        d.irq_vector = Q9_GF1_IRQ_VECTOR;
+        d.level_held = 1;
+        d.use_table  = 1;
+        d.vt         = &q9_devtype_gf1;
+        d.state      = gus;
         q9_devreg_add(d);
     }
 }

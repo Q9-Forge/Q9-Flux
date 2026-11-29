@@ -153,7 +153,7 @@ int main(void)
 
     printf("=== (5) Netz-Terminals: 256-Byte-Slots je Kanal (2026-08-14, ARBEITSPLAN 5.18) ===\n");
     /* channels[]-Reset-Default ist status=0x02 (Bit 1 = TX Empty, kein Client verbunden -> RX nie
-       bereit, s. os9_uart_t/channels[]-Init in m68krt.c) -- Status-Register liegt an Offset +0. */
+       bereit, s. q9_uart_t/channels[]-Init in m68krt.c) -- Status-Register liegt an Offset +0. */
     check_u8("x1-Status $FFFF1000 (neue Basis, war $FFFF1010)",
              m68k_read_memory_8(Q9_BOARD_NET_X1_BASE), 0x02u);
     check_u8("x2-Status $FFFF1100 (eigener Slot $11, unabhaengig von x1)",
@@ -167,7 +167,7 @@ int main(void)
     check_u8("alte x1-Adresse $FFFF1010 liefert jetzt 'kein Geraet'",
              m68k_read_memory_8(0xFFFF1010u), 0x00u);
     /* Isolation: Schreiben in x1s TX-Register (Offset +4) darf x2 nicht beeinflussen -- jeder
-       Kanal hat sein EIGENES os9_uart_t-Element in channels[], das war schon vor der 256-Byte-
+       Kanal hat sein EIGENES q9_uart_t-Element in channels[], das war schon vor der 256-Byte-
        Umstellung so, hier zur Sicherheit nach der Adressaenderung erneut bestaetigt. */
     m68k_write_memory_8(Q9_BOARD_NET_X1_BASE + 4u, 0x55u);
     check_u8("x2-Status nach x1-TX-Schreibzugriff unveraendert ($FFFF1100)",

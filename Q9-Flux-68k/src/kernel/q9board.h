@@ -54,7 +54,7 @@
 //         │      │ Struktur q9_cf_t gezogen (Onboard-CF + RC2014-SC145 bei $FFFFC010), zwei    │
 //         │      │ Einheiten je Interface (Master/Slave via DEV-Bit in LBA3), Image-Format     │
 //         │      │ rbf/pcf aus der Board-Config (s. boardcfg.h) steuert die Sektor-Heuristik   │
-// 26-08-06│ 2.10 │ os9_uart_t: neues Feld telnet_state (Doppel-Echo-Bugfix, s. m68krt.c 1.38)  │ AF
+// 26-08-06│ 2.10 │ q9_uart_t: neues Feld telnet_state (Doppel-Echo-Bugfix, s. m68krt.c 1.38)  │ AF
 // 26-08-14│ 2.20 │ 5.18-Fortsetzung: Q9_BOARD_NET_X1..X8_BASE von 16- auf 256-Byte-Abstand      │ Cld
 //         │      │ umgestellt (eigener I/O-Tabellenplatz je Kanal, Andreas' Entscheidung).      │
 //         │      │ NUR die Basisadressen -- Register-Offsets/Dispatch-Logik unveraendert. Muss  │
@@ -64,7 +64,7 @@
 //         │      │ Sourcefile je Hardware-Typ) -- via #include weiterhin transitiv sichtbar,      │
 //         │      │ q9_board_cf_attach bleibt duenner Wrapper hier                                 │
 // 26-08-21│ 2.40 │ Hardware-Vereinheitlichung, Folgeschritt: OS-9-Netzwerk-Terminal-Server-        │ Cld
-//         │      │ Definitionen (MAX_CHANNELS/os9_uart_t/Q9_BOARD_NET_*) nach                       │
+//         │      │ Definitionen (MAX_CHANNELS/q9_uart_t/Q9_BOARD_NET_*) nach                       │
 //         │      │ src/devices/nettty/nettty.h umgezogen -- letzter noch fehlender Typ von neun     │
 // 26-08-21│ 2.50 │ Hardware-Vereinheitlichung, Andreas' Idee: REMAP-Trigger-Konstanten nach          │ Cld
 //         │      │ src/devices/remap/remap.h umgezogen (der Trigger ist jetzt ein eigenes devreg-    │
@@ -94,7 +94,7 @@
 /* Q9_BOARD_REMAP_REG_BASE/TOP: 2026-08-21 nach src/devices/remap/remap.h umgezogen
    (Hardware-Vereinheitlichung, der Trigger selbst ist jetzt ein eigenes devreg-Geraet). */
 
-/* 2026-08-21: die OS-9-Netzwerk-Terminal-Server-Definitionen (MAX_CHANNELS/os9_uart_t/
+/* 2026-08-21: die OS-9-Netzwerk-Terminal-Server-Definitionen (MAX_CHANNELS/q9_uart_t/
    Q9_BOARD_NET_X1..X8_BASE/channels[]) sind nach src/devices/nettty/nettty.h/.c umgezogen
    (Hardware-Vereinheitlichung) -- s. dort. */
 

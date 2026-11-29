@@ -1,0 +1,118 @@
+#!/usr/bin/expect -f
+# Boot-Test fuer den VS1053b-Treiber (Q9-Port SCF/vs1053.a, Deskriptor mp3) und den Player
+# mp3play (SCF/mp3play.a): OS-9 booten, vs1053/mp3 laden,
+#   1. /dd/MUSIC/demo.mp3 (24,8 s, 48 kHz Stereo, 128 kbit/s, mit ID3v2-Tag) ganz abspielen:
+#      Formatmeldung, Spielzeit aus SCI_DECODE_TIME, gemessene Dauer (prueft das DREQ-Tempo)
+#   2. /dd/MUSIC/demo5.wav (5 s, 22050 Hz Mono) abspielen
+#   3. /dd/MUSIC/demo.flac (dieselbe Musik als FLAC, 48 kHz/16 Bit) ganz abspielen
+#   4. /dd/MUSIC/demo96.flac (96 kHz/24 Bit, der Chip halbiert auf 48 kHz) ganz abspielen
+#   5. demo.mp3 nach 3 s mit ^C abbrechen
+# Der Ton geht ueber den Lautsprecher des Wirts (Q9_AUDIO=0: stumm).
+#
+# VORAUSSETZUNG auf dem Image (Module jeweils mit `os9 attr -e`):
+#   /dd/CMDS/BOOTOBJS/vs1053, /dd/CMDS/BOOTOBJS/mp3, /dd/CMDS/mp3play,
+#   /dd/MUSIC/demo.mp3  (lame -b 128 demo.wav demo.mp3; demo.wav aus demo_ym2151 --wav)
+#   /dd/MUSIC/demo5.wav (ffmpeg -i demo.wav -t 5 -ac 1 -ar 22050 -c:a pcm_s16le demo5.wav)
+#   /dd/MUSIC/demo.flac (flac -8 -o demo.flac demo.wav)
+#   /dd/MUSIC/demo96.flac (ffmpeg -i demo.wav -ar 96000 -f s24le demo96.raw; flac -5
+#                          --force-raw-format --endian=little --sign=signed --channels=2
+#                          --bps=24 --sample-rate=96000 -o demo96.flac demo96.raw)
+#
+# Aufruf: test/expect/test_mp3play_run.exp [<image> [<rom>]]
+
+set script_dir [file dirname [file normalize [info script]]]
+cd [file normalize "$script_dir/../.."]
+
+set timeout 90
+set send_slow {1 .003}
+file mkdir test/expect/results
+log_file -noappend test/expect/results/test_mp3play_run_result.txt
+
+set image [lindex $argv 0]
+if {$image eq ""} { set image /Volumes/SSD1TB/projects/Q9-Forge/Q9-Images/cf_images/OS9SYS_Ada.hda }
+set rom [lindex $argv 1]
+if {$rom eq ""} { set rom /Volumes/SSD1TB/projects/MWOS/OS9/68030/PORTS/Q9/CMDS/BOOTOBJS/ROMBUG/romimage.dev.running.BIN }
+
+proc login {} {
+    set timeout 60
+    expect "devices online"
+    set timeout 20
+    set logged_in 0
+    for {set i 0} {$i < 10 && !$logged_in} {incr i} {
+        expect {
+            "User name?:" { sleep 2; send -s "super\r"; exp_continue }
+            -re {Password[^\r\n]*:} { sleep 2; send -s "Al35uUbC\r"; exp_continue }
+            -re {[#$] ?$} { set logged_in 1 }
+            timeout { send "\r" }
+        }
+    }
+    if {!$logged_in} { send_log "\n<<<LOGIN FEHLGESCHLAGEN>>>\n"; exit 1 }
+}
+
+proc shell {cmd} {
+    sleep 1
+    send -s "$cmd\r"
+    expect -re {[#$] ?$}
+}
+
+set pass 1
+spawn ./build/macos/q9.exe --rom $rom --cf $image
+login
+
+send_log "\n=== Treiber laden ===\n"
+shell "load /dd/CMDS/BOOTOBJS/vs1053"
+shell "load /dd/CMDS/BOOTOBJS/mp3"
+
+proc play {file fmt secs min max} {
+    global pass
+    send_log "\n=== mp3play $file ===\n"
+    sleep 1
+    send -s "/dd/CMDS/mp3play $file\r"
+    set t0 [clock milliseconds]
+    set timeout 15
+    expect {
+        "mp3play: $fmt" { }
+        -re {mp3play: [A-Z]+ [0-9][^\r\n]*\r} { send_log "\n<<<FALSCHES FORMAT>>>\n"; set pass 0 }
+        timeout { send_log "\n<<<KEINE FORMATMELDUNG>>>\n"; set pass 0 }
+    }
+    set timeout 60
+    expect {
+        "mp3play: Ende nach $secs s" {
+            set dt [expr {([clock milliseconds] - $t0) / 1000.0}]
+            send_log "\n<<<Dauer [format %.1f $dt] s (erwartet $min..$max)>>>\n"
+            if {$dt < $min || $dt > $max} { set pass 0 }
+        }
+        -re {mp3play: (Ende|abgebrochen)[^\r\n]*\r} { send_log "\n<<<FALSCHES ENDE>>>\n"; set pass 0 }
+        timeout { send_log "\n<<<TIMEOUT>>>\n"; set pass 0 }
+    }
+    expect -re {[#$] ?$}
+}
+
+play /dd/MUSIC/demo.mp3 "MP3 48000 Hz Stereo" 24 24.0 28.0
+play /dd/MUSIC/demo5.wav "WAV 22050 Hz Mono" 5 4.5 7.5
+play /dd/MUSIC/demo.flac "FLAC 48000 Hz Stereo" 24 24.0 28.0
+play /dd/MUSIC/demo96.flac "FLAC 48000 Hz Stereo" 24 24.0 28.0
+
+send_log "\n=== mp3play, Abbruch mit ^C nach 3 s ===\n"
+sleep 1
+send -s "/dd/CMDS/mp3play /dd/MUSIC/demo.mp3\r"
+set timeout 15
+expect "mp3play: MP3"
+sleep 2
+send "\x03"
+expect {
+    "mp3play: abgebrochen" { }
+    timeout { send_log "\n<<<KEIN ABBRUCH>>>\n"; set pass 0 }
+}
+expect -re {[#$] ?$}
+
+send_log "\n<<<HOST-ESCAPE, EMULATOR BEENDEN>>>\n"
+send "\x1d"
+expect eof
+
+if {$pass} {
+    send_log "\n<<<TEST PASS>>>\n"
+    exit 0
+}
+send_log "\n<<<TEST FAIL>>>\n"
+exit 1

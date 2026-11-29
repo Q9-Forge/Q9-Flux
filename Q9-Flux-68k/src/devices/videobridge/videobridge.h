@@ -57,6 +57,7 @@
 #include "../framebuf/framebuf.h"
 #include "../mc6845/mc6845.h"
 #include "../clut/clut.h"                              /* 5.29-Nachtrag: q9_clut_t                 */
+#include "../i82786/q9_i82786.h"                       /* Intel A82786 Graphics Coprocessor        */
 
 #define Q9_VIDEOBRIDGE_TCP_PORT   2001    /* wie Q9-Frame tests/dummy_server.cpp             */
 #define Q9_VIDEOBRIDGE_UDP_PORT   2000    /* Discovery, wie Q9-Frame src/udp_scan.cpp         */
@@ -100,6 +101,12 @@ typedef struct {
     q9_framebuf_t     *fb;
     const q9_mc6845_t *crtc;
     const q9_clut_t   *clut;   /* 5.29-Nachtrag: echte CLUT statt Graustufen-Platzhalter, s. clut.h */
+    q9_i82786_t       *gdp;    /* Optionaler Intel A82786 (uebernimmt automatisch bei DspOn=1)      */
+    int                adv_src_gdp;
+    uint32_t           adv_csr_pos_gen;
+    uint32_t           adv_csr_shape_gen;
+    uint8_t            in_buf[64];
+    uint32_t           in_have;
 } q9_videobridge_t;
 
 //────────────────────────────────────────────────────────────────────────────────────────────────
@@ -122,6 +129,17 @@ int q9_videobridge_init(q9_videobridge_t *vb, q9_framebuf_t *fb, const q9_mc6845
 //           Dirty-Updates (gedrosselt auf die Rate aus MC6845-Register R19).
 //────────────────────────────────────────────────────────────────────────────────────────────────
 void q9_videobridge_poll(q9_videobridge_t *vb, uint32_t now_ms);
+
+//-------------------------------------------------------------------------------------------------
+// Function:    q9_videobridge_attach_i82786
+// Description: Attach an Intel A82786 device as optional video source. Once the 82786 enables
+//              display output (VStat.DspOn == 1), videobridge streams its composed scanout bitmap,
+//              min/max dirty rects, CLUT, and separate hardware cursor telegrams.
+// Parameter:   q9_videobridge_t *vb                    initialized videobridge instance
+//              q9_i82786_t *gdp                        initialized i82786 adapter (may be NULL)
+// Return:      void                                    no return
+//-------------------------------------------------------------------------------------------------
+void q9_videobridge_attach_i82786(q9_videobridge_t *vb, q9_i82786_t *gdp);
 
 #endif /* Q9_VIDEOBRIDGE_H */
 //────────────────────────────────────────────────────────────────────────────────────────────────

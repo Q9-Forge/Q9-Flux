@@ -40,7 +40,7 @@ static inline const char *resolve_guest_str(dhf_emu_device_t *dev, uint32_t gues
  * <= $20 (NUL, CR, Leerzeichen ...), nicht erst am NUL: sysgo uebergibt "CMDS" als
  * "CMDS\rSysgo can't open ..." (Pfade direkt aus seinen Konstanten, CR-terminiert). Kopie
  * nach buf; NULL wie resolve_guest_str, wenn die Adresse ungueltig ist. */
-static const char *guest_os9_path(dhf_emu_device_t *dev, uint32_t guest_addr, char *buf, size_t max) {
+static const char *guest_q9_path(dhf_emu_device_t *dev, uint32_t guest_addr, char *buf, size_t max) {
     const char *p = resolve_guest_str(dev, guest_addr);
     if (!p) return NULL;
     size_t lim = max - 1;
@@ -115,7 +115,7 @@ int dhf_emu_device_process(dhf_emu_device_t *dev) {
      * enthalten); alles andere sind OS-9-Pfadnamen */
     char pathbuf[DHF_PATH_MAX], namebuf[DHF_PATH_MAX];
     const char *path = cmd == DHF_CMD_INIT ? resolve_guest_str(dev, a0)
-                                           : guest_os9_path(dev, a0, pathbuf, sizeof(pathbuf));
+                                           : guest_q9_path(dev, a0, pathbuf, sizeof(pathbuf));
 
     /* If remote backend, forward request over TCP */
     if (dev->backend == DHF_BACKEND_REMOTE_SOCKET) {
@@ -398,7 +398,7 @@ int dhf_emu_device_process(dhf_emu_device_t *dev) {
             /* 2026-09-26, RBF-Konvention: d0=Pfadnummer eines VERZEICHNISSES, a0=alter Name,
              * a1=neuer Name (je ein Eintrag in diesem Verzeichnis, s. dhf_host_fs_rename_at) */
             const char *oldname = path;     /* a0, bereits als OS-9-Name gelesen */
-            const char *newname = guest_os9_path(dev, a1, namebuf, sizeof(namebuf));
+            const char *newname = guest_q9_path(dev, a1, namebuf, sizeof(namebuf));
             dhf_host_fs_rename_at(&dev->host_fs, (int)d0, oldname, newname, &status);
             break;
         }
@@ -434,7 +434,7 @@ int dhf_emu_device_process(dhf_emu_device_t *dev) {
         }
 
         case DHF_CMD_RENAME: {
-            const char *newp = guest_os9_path(dev, a1, namebuf, sizeof(namebuf));
+            const char *newp = guest_q9_path(dev, a1, namebuf, sizeof(namebuf));
             dhf_host_fs_rename(&dev->host_fs, path, newp, &status);
             break;
         }

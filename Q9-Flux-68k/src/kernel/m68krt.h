@@ -45,6 +45,11 @@
 #include "cpu_backend.h"                                /* 6.5: q9_cpu_backend_t                   */
 #include "../devices/mc6845/mc6845.h"                  /* 5.24: q9_mc6845_t                       */
 #include "../devices/framebuf/framebuf.h"              /* 5.26: q9_framebuf_t                     */
+#include "../devices/i82786/q9_i82786.h"               /* Intel A82786 Graphics Coprocessor       */
+#include "../devices/ym2151/q9_ym2151.h"               /* Yamaha YM2151 FM-Soundchip              */
+#include "../devices/vs1053/q9_vs1053.h"               /* VLSI VS1053b MP3/WAV-Decoder            */
+#include "../devices/lmc1992/q9_lmc1992.h"             /* Klangregler (LMC1992-Art)               */
+#include "../devices/gf1/q9_gf1.h"                     /* Gravis UltraSound GF1                   */
 #include "../devices/clut/clut.h"                      /* 5.29-Nachtrag: q9_clut_t                 */
 
 #define Q9_M68KRT_OK        0
@@ -176,6 +181,40 @@ void q9_m68krt_attach_mc6845(q9_mc6845_t *crtc);
 // Call:     q9_m68krt_attach_framebuf(&fb);
 //════════════════════════════════════════════════════════════════════════════════════════════════
 void q9_m68krt_attach_framebuf(q9_framebuf_t *fb);
+void q9_m68krt_attach_i82786  (q9_i82786_t *gdp);
+
+//════════════════════════════════════════════════════════════════════════════════════════════════
+// Function: q9_m68krt_attach_ym2151
+// Desc.:    Haengt den YM2151-Soundchip (q9_ym2151.h) in die Geraete-Registry ein: Fenster
+//           Q9_YM2151_BASE (ein 256-Byte-Slot), Timer-IRQ Level 1, Vektor 0x81, level-held (die
+//           Leitung bleibt an, bis der Treiber das Timer-Flag per F-RESET loescht).
+// Call:     q9_m68krt_attach_ym2151(&opm);
+//════════════════════════════════════════════════════════════════════════════════════════════════
+void q9_m68krt_attach_ym2151(q9_ym2151_t *opm);
+
+//════════════════════════════════════════════════════════════════════════════════════════════════
+// Function: q9_m68krt_attach_vs1053
+// Desc.:    Haengt den VS1053b-Decoder (q9_vs1053.h) ein: Fenster Q9_VS1053_BASE ($FFFF5000, ein
+//           Slot), DREQ-IRQ Level 1, Vektor 0x82, level-held solange DREQ an und freigegeben.
+// Call:     q9_m68krt_attach_vs1053(&vs);
+//════════════════════════════════════════════════════════════════════════════════════════════════
+void q9_m68krt_attach_vs1053(q9_vs1053_t *vs);
+
+//════════════════════════════════════════════════════════════════════════════════════════════════
+// Function: q9_m68krt_attach_lmc1992
+// Desc.:    Haengt den Klangregler (q9_lmc1992.h) ein: Fenster Q9_LMC1992_BASE ($FFFF6000, ein
+//           Slot), kein IRQ.
+// Call:     q9_m68krt_attach_lmc1992(&tone);
+//════════════════════════════════════════════════════════════════════════════════════════════════
+void q9_m68krt_attach_lmc1992(q9_lmc1992_t *tone);
+
+//════════════════════════════════════════════════════════════════════════════════════════════════
+// Function: q9_m68krt_attach_gf1
+// Desc.:    Haengt den GF1 (q9_gf1.h) ein: Fenster Q9_GF1_BASE ($FFFF7000, ein Slot), IRQ Level 1,
+//           Vektor 0x83, level-held solange ein Timer-/Wave-/Ramp-IRQ ansteht.
+// Call:     q9_m68krt_attach_gf1(&gus);
+//════════════════════════════════════════════════════════════════════════════════════════════════
+void q9_m68krt_attach_gf1(q9_gf1_t *gus);
 
 //════════════════════════════════════════════════════════════════════════════════════════════════
 // Function: q9_m68krt_attach_clut
