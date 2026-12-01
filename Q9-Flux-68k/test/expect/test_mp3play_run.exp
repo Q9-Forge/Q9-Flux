@@ -1,6 +1,6 @@
 #!/usr/bin/expect -f
 # Boot-Test fuer den VS1053b-Treiber (Q9-Port SCF/vs1053.a, Deskriptor mp3) und den Player
-# mp3play (SCF/mp3play.a): OS-9 booten, vs1053/mp3 laden,
+# mp3play (Q9-Tools MEDIA/mp3play): OS-9 booten, vs1053/mp3 laden,
 #   1. /dd/MUSIC/demo.mp3 (24,8 s, 48 kHz Stereo, 128 kbit/s, mit ID3v2-Tag) ganz abspielen:
 #      Formatmeldung, Spielzeit aus SCI_DECODE_TIME, gemessene Dauer (prueft das DREQ-Tempo)
 #   2. /dd/MUSIC/demo5.wav (5 s, 22050 Hz Mono) abspielen
@@ -77,12 +77,12 @@ proc play {file fmt secs min max} {
     }
     set timeout 60
     expect {
-        "mp3play: Ende nach $secs s" {
+        "mp3play: finished after $secs s" {
             set dt [expr {([clock milliseconds] - $t0) / 1000.0}]
             send_log "\n<<<Dauer [format %.1f $dt] s (erwartet $min..$max)>>>\n"
             if {$dt < $min || $dt > $max} { set pass 0 }
         }
-        -re {mp3play: (Ende|abgebrochen)[^\r\n]*\r} { send_log "\n<<<FALSCHES ENDE>>>\n"; set pass 0 }
+        -re {mp3play: (finished|aborted)[^\r\n]*\r} { send_log "\n<<<FALSCHES ENDE>>>\n"; set pass 0 }
         timeout { send_log "\n<<<TIMEOUT>>>\n"; set pass 0 }
     }
     expect -re {[#$] ?$}
@@ -101,7 +101,7 @@ expect "mp3play: MP3"
 sleep 2
 send "\x03"
 expect {
-    "mp3play: abgebrochen" { }
+    "mp3play: aborted" { }
     timeout { send_log "\n<<<KEIN ABBRUCH>>>\n"; set pass 0 }
 }
 expect -re {[#$] ?$}

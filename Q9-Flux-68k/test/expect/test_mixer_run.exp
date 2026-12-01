@@ -1,6 +1,6 @@
 #!/usr/bin/expect -f
 # Boot-Test fuer den Klangregler-Treiber lmc1992 (Q9-Port SCF/lmc1992.a, Deskriptor mix) und
-# das Kommando mixer (SCF/mixer.a): Anzeige nach dem Reset, Einstellen und Anzeigen, Begrenzung
+# das Kommando mixer (Q9-Tools MEDIA/mixer): Anzeige nach dem Reset, Einstellen und Anzeigen, Begrenzung
 # zu grosser Werte, Quellenwahl, falscher Aufruf.
 #
 # VORAUSSETZUNG auf dem Image (Module jeweils mit `os9 attr -e`):
@@ -75,7 +75,7 @@ sleep 1
 send -s "/dd/CMDS/mixer loud=1\r"
 set timeout 10
 expect {
-    "Aufruf: mixer" { }
+    "Usage: mixer" { }
     timeout { send_log "\n<<<KEINE AUFRUFHILFE>>>\n"; set pass 0 }
 }
 expect -re {[#$] ?$}

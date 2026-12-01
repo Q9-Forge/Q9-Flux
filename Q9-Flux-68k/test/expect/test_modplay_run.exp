@@ -1,6 +1,6 @@
 #!/usr/bin/expect -f
 # Boot-Test fuer den GF1-Treiber (Q9-Port SCF/gf1.a, Deskriptor gus) und den MOD-Player
-# modplay (SCF/modplay.a): OS-9 booten, gf1/gus laden,
+# modplay (Q9-Tools MEDIA/modplay): OS-9 booten, gf1/gus laden,
 #   1. /dd/MUSIC/test.mod (eigene Test-MOD: 5 Samples, 2 Muster, Musterabbruch D00 in Zeile 48
 #      von Muster 1, Speed 6, 125 BPM -> 113 Zeilen x 6 Ticks x 20 ms = 13,56 s) ganz abspielen:
 #      Infozeile und gemessene Dauer (prueft Tick-Timer, Effekt D und das Songende)
@@ -60,19 +60,19 @@ sleep 1
 send -s "/dd/CMDS/modplay /dd/MUSIC/test.mod\r"
 set timeout 20
 expect {
-    "modplay: Q9 GF1 Test - 2 Muster, 2 Positionen" { set t0 [clock milliseconds] }
+    "modplay: Q9 GF1 Test - 2 patterns, 2 positions" { set t0 [clock milliseconds] }
     -re {modplay: [^\r\n]*\r} { send_log "\n<<<FALSCHE INFOZEILE>>>\n"; set pass 0 }
     timeout { send_log "\n<<<KEINE INFOZEILE>>>\n"; set pass 0 }
 }
 if {$pass} {
     set timeout 40
     expect {
-        "modplay: Ende" {
+        "modplay: finished" {
             set dt [expr {([clock milliseconds] - $t0) / 1000.0}]
             send_log "\n<<<Dauer [format %.2f $dt] s (erwartet 13,56)>>>\n"
             if {$dt < 13.0 || $dt > 14.5} { set pass 0 }
         }
-        -re {modplay: (keine|abgebrochen|Samples)[^\r\n]*\r} { set pass 0 }
+        -re {modplay: (not a|aborted|samples)[^\r\n]*\r} { set pass 0 }
         timeout { send_log "\n<<<TIMEOUT>>>\n"; set pass 0 }
     }
     expect -re {[#$] ?$}
@@ -82,11 +82,11 @@ send_log "\n=== modplay, Abbruch mit ^C nach 3 s ===\n"
 sleep 1
 send -s "/dd/CMDS/modplay /dd/MUSIC/test.mod\r"
 set timeout 20
-expect "Positionen"
+expect "positions"
 sleep 3
 send "\x03"
 expect {
-    "modplay: abgebrochen" { }
+    "modplay: aborted" { }
     timeout { send_log "\n<<<KEIN ABBRUCH>>>\n"; set pass 0 }
 }
 expect -re {[#$] ?$}
