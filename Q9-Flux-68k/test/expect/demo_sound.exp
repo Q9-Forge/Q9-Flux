@@ -61,7 +61,7 @@ cmd "/dd/CMDS/modplay /dd/MUSIC/test.mod" 40
 cmd "echo ----- 3. Klangregler: Baesse +12 dB, Hoehen -8 dB -----"
 cmd "/dd/CMDS/mixer bass=+12 treble=-8"
 send -s "/dd/CMDS/modplay /dd/MUSIC/test.mod\r"
-expect "Positionen"
+expect "positions"
 sleep 8
 send "\x03"
 expect -re {[#$] ?$}

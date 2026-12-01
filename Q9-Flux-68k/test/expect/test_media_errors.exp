@@ -1,15 +1,15 @@
 #!/usr/bin/expect -f
-# Boot-Test fuer die Fehlermeldungen der Media-Player aus Q9-Tools (Gruppe MEDIA): mixer,
-# mp3play, modplay und opmplay melden auf der Fehlerausgabe, wenn das Geraet fehlt (Treiber
-# nicht geladen) oder die Datei nicht da ist; zu lange Namen werden nach 60 Zeichen
-# abgeschnitten. Dazu die unveraenderten Wege: Aufrufhilfe, falsches Format, Anzeige.
+# Boot test for the error messages of the media players from Q9-Tools (group MEDIA): mixer,
+# mp3play, modplay and opmplay report on the standard error path when their device is missing
+# (driver not loaded) or the file does not exist; names longer than 60 characters are cut.
+# Also checks the unchanged paths: usage text, wrong file format, mixer display.
 #
-# VORAUSSETZUNG auf dem Image (Module jeweils mit `os9 attr -e`):
-#   /dd/CMDS/mixer, /dd/CMDS/mp3play, /dd/CMDS/modplay, /dd/CMDS/opmplay (aus Q9-Tools MEDIA),
-#   /dd/CMDS/BOOTOBJS/{ym2151,snd,vs1053,mp3,gf1,gus,lmc1992,mix} (aus Q9-Port SCF),
-#   /dd/MUSIC/demo.vgm; die Treiber duerfen noch nicht geladen sein.
+# REQUIRED on the image (modules with `os9 attr -e`):
+#   /dd/CMDS/mixer, /dd/CMDS/mp3play, /dd/CMDS/modplay, /dd/CMDS/opmplay (Q9-Tools MEDIA),
+#   /dd/CMDS/BOOTOBJS/{ym2151,snd,vs1053,mp3,gf1,gus,lmc1992,mix} (Q9-Port SCF),
+#   /dd/MUSIC/demo.vgm; the drivers must not be loaded at boot.
 #
-# Aufruf: test/expect/test_media_errors.exp [<image> [<rom>]]
+# Usage: test/expect/test_media_errors.exp [<image> [<rom>]]
 
 set script_dir [file dirname [file normalize [info script]]]
 cd [file normalize "$script_dir/../.."]
@@ -37,7 +37,7 @@ proc login {} {
             timeout { send "\r" }
         }
     }
-    if {!$logged_in} { send_log "\n<<<LOGIN FEHLGESCHLAGEN>>>\n"; exit 1 }
+    if {!$logged_in} { send_log "\n<<<LOGIN FAILED>>>\n"; exit 1 }
 }
 
 proc shell {cmd} {
@@ -46,8 +46,8 @@ proc shell {cmd} {
     expect -re {[#$] ?$}
 }
 
-# Kommando senden; alles bis zum naechsten Prompt (`/dd/HOME/ROOT# `) muss den regulaeren
-# Ausdruck want enthalten.
+# Send a command; everything up to the next prompt (`/dd/HOME/ROOT# `) must match the regular
+# expression want.
 set pass 1
 proc check {name cmd want} {
     global pass
@@ -58,10 +58,10 @@ proc check {name cmd want} {
     set out ""
     expect {
         -re {^(.*)\n[^\r\n]*[#$] $} { set out $expect_out(1,string) }
-        timeout { send_log "\n<<<TIMEOUT, erwartet: $want>>>\n"; set pass 0; return }
+        timeout { send_log "\n<<<TIMEOUT, expected: $want>>>\n"; set pass 0; return }
     }
     if {![regexp -- $want $out]} {
-        send_log "\n<<<FALSCHE AUSGABE, erwartet: $want>>>\n"
+        send_log "\n<<<WRONG OUTPUT, expected: $want>>>\n"
         set pass 0
     }
 }
@@ -69,31 +69,31 @@ proc check {name cmd want} {
 spawn ./build/macos/q9.exe --rom $rom --cf $image
 login
 
-# Treiber noch nicht geladen: das Geraet laesst sich nicht oeffnen (#000:221, Modul fehlt).
-check "mixer ohne /mix" "/dd/CMDS/mixer" {mixer: kann /mix nicht oeffnen - Fehler #000:221}
-check "mp3play ohne /mp3" "/dd/CMDS/mp3play /dd/MUSIC/demo.mp3" {mp3play: kann /mp3 nicht oeffnen - Fehler #000:221}
-check "modplay ohne /gus" "/dd/CMDS/modplay /dd/MUSIC/test.mod" {modplay: kann /gus nicht oeffnen - Fehler #000:221}
-check "opmplay ohne /snd" "/dd/CMDS/opmplay /dd/MUSIC/demo.vgm" {opmplay: kann /snd nicht oeffnen - Fehler #000:221}
+# Drivers not loaded yet: the device cannot be opened (#000:221, module not found).
+check "mixer without /mix" "/dd/CMDS/mixer" {mixer: can't open '/mix' - Error #000:221}
+check "mp3play without /mp3" "/dd/CMDS/mp3play /dd/MUSIC/demo.mp3" {mp3play: can't open '/mp3' - Error #000:221}
+check "modplay without /gus" "/dd/CMDS/modplay /dd/MUSIC/test.mod" {modplay: can't open '/gus' - Error #000:221}
+check "opmplay without /snd" "/dd/CMDS/opmplay /dd/MUSIC/demo.vgm" {opmplay: can't open '/snd' - Error #000:221}
 
 foreach m {ym2151 snd vs1053 mp3 gf1 gus lmc1992 mix} {
     shell "load /dd/CMDS/BOOTOBJS/$m"
 }
 
-# Datei fehlt (#000:216).
-check "mp3play Datei fehlt" "/dd/CMDS/mp3play /dd/MUSIC/fehlt.mp3" {mp3play: kann /dd/MUSIC/fehlt.mp3 nicht oeffnen - Fehler #000:216}
-check "modplay Datei fehlt" "/dd/CMDS/modplay /dd/MUSIC/fehlt.mod" {modplay: kann /dd/MUSIC/fehlt.mod nicht oeffnen - Fehler #000:216}
-check "opmplay Datei fehlt" "/dd/CMDS/opmplay /dd/MUSIC/fehlt.vgm" {opmplay: kann /dd/MUSIC/fehlt.vgm nicht oeffnen - Fehler #000:216}
+# File missing (#000:216, path name not found).
+check "mp3play file missing" "/dd/CMDS/mp3play /dd/MUSIC/missing.mp3" {mp3play: can't open '/dd/MUSIC/missing.mp3' - Error #000:216}
+check "modplay file missing" "/dd/CMDS/modplay /dd/MUSIC/missing.mod" {modplay: can't open '/dd/MUSIC/missing.mod' - Error #000:216}
+check "opmplay file missing" "/dd/CMDS/opmplay /dd/MUSIC/missing.vgm" {opmplay: can't open '/dd/MUSIC/missing.vgm' - Error #000:216}
 
-# Zu langer Name: die Meldung zeigt die ersten 60 Zeichen.
+# Name too long: the message shows the first 60 characters.
 set long "/dd/MUSIC/[string repeat x 70].mp3"
-check "langer Name gekuerzt" "/dd/CMDS/mp3play $long" "mp3play: kann [string range $long 0 59] nicht oeffnen - Fehler #000:2\[0-9\]\[0-9\]"
+check "long name cut" "/dd/CMDS/mp3play $long" "mp3play: can't open '[string range $long 0 59]' - Error #000:2\[0-9\]\[0-9\]"
 
-# Unveraenderte Wege.
-check "mp3play Aufrufhilfe" "/dd/CMDS/mp3play" {Aufruf: mp3play <datei.mp3}
-check "modplay falsches Format" "/dd/CMDS/modplay /dd/MUSIC/demo.vgm" {modplay: keine 4-Kanal-MOD-Datei}
-check "mixer Anzeige" "/dd/CMDS/mixer" {mixer: vol 0 dB, left 0 dB, right 0 dB, bass 0 dB, treble 0 dB, src ym\+mp3\+gus}
+# Unchanged paths.
+check "mp3play usage" "/dd/CMDS/mp3play" {Usage: mp3play <file.mp3}
+check "modplay wrong format" "/dd/CMDS/modplay /dd/MUSIC/demo.vgm" {modplay: not a 4-channel MOD file}
+check "mixer display" "/dd/CMDS/mixer" {mixer: vol 0 dB, left 0 dB, right 0 dB, bass 0 dB, treble 0 dB, src ym\+mp3\+gus}
 
-send_log "\n<<<HOST-ESCAPE, EMULATOR BEENDEN>>>\n"
+send_log "\n<<<HOST ESCAPE, STOPPING THE EMULATOR>>>\n"
 send "\x1d"
 expect eof
 

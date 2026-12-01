@@ -75,7 +75,7 @@ sleep 1
 send -s "/dd/CMDS/mixer loud=1\r"
 set timeout 10
 expect {
-    "Aufruf: mixer" { }
+    "Usage: mixer" { }
     timeout { send_log "\n<<<KEINE AUFRUFHILFE>>>\n"; set pass 0 }
 }
 expect -re {[#$] ?$}

@@ -60,19 +60,19 @@ sleep 1
 send -s "/dd/CMDS/modplay /dd/MUSIC/test.mod\r"
 set timeout 20
 expect {
-    "modplay: Q9 GF1 Test - 2 Muster, 2 Positionen" { set t0 [clock milliseconds] }
+    "modplay: Q9 GF1 Test - 2 patterns, 2 positions" { set t0 [clock milliseconds] }
     -re {modplay: [^\r\n]*\r} { send_log "\n<<<FALSCHE INFOZEILE>>>\n"; set pass 0 }
     timeout { send_log "\n<<<KEINE INFOZEILE>>>\n"; set pass 0 }
 }
 if {$pass} {
     set timeout 40
     expect {
-        "modplay: Ende" {
+        "modplay: finished" {
             set dt [expr {([clock milliseconds] - $t0) / 1000.0}]
             send_log "\n<<<Dauer [format %.2f $dt] s (erwartet 13,56)>>>\n"
             if {$dt < 13.0 || $dt > 14.5} { set pass 0 }
         }
-        -re {modplay: (keine|abgebrochen|Samples)[^\r\n]*\r} { set pass 0 }
+        -re {modplay: (not a|aborted|samples)[^\r\n]*\r} { set pass 0 }
         timeout { send_log "\n<<<TIMEOUT>>>\n"; set pass 0 }
     }
     expect -re {[#$] ?$}
@@ -82,11 +82,11 @@ send_log "\n=== modplay, Abbruch mit ^C nach 3 s ===\n"
 sleep 1
 send -s "/dd/CMDS/modplay /dd/MUSIC/test.mod\r"
 set timeout 20
-expect "Positionen"
+expect "positions"
 sleep 3
 send "\x03"
 expect {
-    "modplay: abgebrochen" { }
+    "modplay: aborted" { }
     timeout { send_log "\n<<<KEIN ABBRUCH>>>\n"; set pass 0 }
 }
 expect -re {[#$] ?$}

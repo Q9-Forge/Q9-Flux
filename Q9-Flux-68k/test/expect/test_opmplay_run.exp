@@ -58,18 +58,18 @@ sleep 1
 send -s "/dd/CMDS/opmplay /dd/MUSIC/demo.vgm\r"
 set timeout 10
 expect {
-    "opmplay: spielt" { set t0 [clock milliseconds] }
+    "opmplay: playing" { set t0 [clock milliseconds] }
     timeout { send_log "\n<<<KEIN START>>>\n"; set pass 0 }
 }
 if {$pass} {
     set timeout 60
     expect {
-        "opmplay: Ende" {
+        "opmplay: finished" {
             set dt [expr {([clock milliseconds] - $t0) / 1000.0}]
             send_log "\n<<<Dauer [format %.1f $dt] s (erwartet ca. 25,3)>>>\n"
             if {$dt < 24.0 || $dt > 27.0} { set pass 0 }
         }
-        -re {opmplay: (keine|unbekannt|abgebrochen)[^\r\n]*\r} { set pass 0 }
+        -re {opmplay: (not a|file contains|unknown|aborted)[^\r\n]*\r} { set pass 0 }
         timeout { send_log "\n<<<TIMEOUT>>>\n"; set pass 0 }
     }
     expect -re {[#$] ?$}
@@ -79,11 +79,11 @@ send_log "\n=== opmplay, Abbruch mit ^C nach 3 s ===\n"
 sleep 1
 send -s "/dd/CMDS/opmplay /dd/MUSIC/demo.vgm\r"
 set timeout 10
-expect "opmplay: spielt"
+expect "opmplay: playing"
 sleep 3
 send "\x03"
 expect {
-    "opmplay: abgebrochen" { }
+    "opmplay: aborted" { }
     timeout { send_log "\n<<<KEIN ABBRUCH>>>\n"; set pass 0 }
 }
 expect -re {[#$] ?$}
