@@ -108,7 +108,8 @@ ifeq ($(PLATFORM),windows)
     HOST_HAL_SRC = src/hal/windows/hal_windows.c
     HOST_EXTRA_LIBS = -lws2_32 -lwinmm
 else
-    HOST_HAL_SRC = src/hal/posix/hal_posix.c
+    # compat_clock.c: clock_gettime-Ersatz fuer macOS < 10.12 (sonst leer, s. Datei)
+    HOST_HAL_SRC = src/hal/posix/hal_posix.c src/hal/posix/compat_clock.c
 endif
 
 # 5.1: eingebettete Musashi-68000-Emulation (third_party/musashi, Entscheidung E12). Musashi hat
