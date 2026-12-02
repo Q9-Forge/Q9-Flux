@@ -1,3 +1,9 @@
 [submodule "Q9-Flux-68kQEMU/third_party/qemu"]
 	path = Q9-Flux-68kQEMU/third_party/qemu
 	url = https://gitlab.com/qemu-project/qemu.git
+[submodule "Q9-Flux-68k/third_party/tvision"]
+	path = Q9-Flux-68k/third_party/tvision
+	url = https://github.com/magiblot/tvision.git
+[submodule "Q9-Flux-x86/third_party/qemu"]
+	path = Q9-Flux-x86/third_party/qemu
+	url = https://gitlab.com/qemu-project/qemu.git
