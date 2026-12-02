@@ -263,10 +263,14 @@ endif
 # Paketmanager noetig, w64devkit allein reicht), unter macOS/Linux gegen ein System-libslirp per
 # pkg-config (brew install libslirp / apt install libslirp-dev). Fehlt beides, bleibt Q9_HAVE_SLIRP
 # ungesetzt und "--net slirp" meldet sich beim Start sauber ab (s. q9nic.c).
-SLIRP_SRC = src/devices/net/slirp_net.c
-SLIRP_HDR = src/devices/net/slirp_net.h
+# slirp_net.c bindet <slirp/libslirp.h> unbedingt ein und wird deshalb nur uebersetzt, wenn libslirp
+# gefunden wurde (sonst bricht der Build ab, statt "--net slirp" sauber abzumelden).
+SLIRP_SRC =
+SLIRP_HDR =
 ifeq ($(PLATFORM),windows)
     ifneq ($(wildcard third_party/slirp/windows/include/slirp/libslirp.h),)
+        SLIRP_SRC      = src/devices/net/slirp_net.c
+        SLIRP_HDR      = src/devices/net/slirp_net.h
         SLIRP_VENDOR   = third_party/slirp/windows
         SLIRP_FLAGS    = -DQ9_HAVE_SLIRP -I$(SLIRP_VENDOR)/include \
                          -I$(SLIRP_VENDOR)/include/glib-2.0 -I$(SLIRP_VENDOR)/lib/glib-2.0/include
@@ -281,6 +285,8 @@ else
         # Schreibweisen funktionieren, ohne slirp_net.c anzufassen (Debian/Fedora-libslirp-Pakete
         # liefern ueblicherweise direkt "-I<includedir>" und brauchen diesen Zusatz nicht, schadet
         # dort aber auch nicht).
+        SLIRP_SRC   = src/devices/net/slirp_net.c
+        SLIRP_HDR   = src/devices/net/slirp_net.h
         SLIRP_FLAGS = -DQ9_HAVE_SLIRP $(shell pkg-config --cflags slirp) \
                       -I$(shell pkg-config --variable=includedir slirp)
         SLIRP_LIBS  = $(shell pkg-config --libs slirp)
