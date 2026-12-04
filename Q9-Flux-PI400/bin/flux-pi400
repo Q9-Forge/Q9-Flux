@@ -1,0 +1,70 @@
+#!/bin/sh
+# Q9-Flux launcher for the Raspberry Pi 4B QEMU machine.
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+qemu=${Q9FLUX_PI400_QEMU:-}
+kernel=
+dtb=
+image=
+cmdline='console=ttyAMA0,115200 root=/dev/mmcblk1p2 rootwait rw'
+
+usage() {
+    cat <<'HELP'
+Usage: flux-pi400 [--kernel PATH --dtb PATH --image PATH] [options]
+
+Starts the QEMU Raspberry Pi 4B machine with a serial console.
+With no guest files, starts paused in the QEMU monitor for board inspection.
+
+  --kernel PATH     AArch64 Linux kernel (e.g. kernel8.img)
+  --dtb PATH        Raspberry Pi 4B device tree (bcm2711-rpi-4-b.dtb)
+  --image PATH      Raw SD image (writes go to a temporary snapshot)
+  --append STRING   Replace the Linux kernel command line
+  --qemu PATH       Override the QEMU executable
+  --help            Show this help
+HELP
+}
+
+die() {
+    printf 'flux-pi400: %s\n' "$*" >&2
+    exit 2
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --kernel|--dtb|--image|--append|--qemu)
+            [ "$#" -ge 2 ] || die "missing argument for $1"
+            case "$1" in
+                --kernel) kernel=$2 ;;
+                --dtb) dtb=$2 ;;
+                --image) image=$2 ;;
+                --append) cmdline=$2 ;;
+                --qemu) qemu=$2 ;;
+            esac
+            shift 2
+            ;;
+        *) die "unknown option: $1" ;;
+    esac
+done
+
+if [ -z "$qemu" ]; then
+    qemu=$root/build/qemu-system-aarch64
+    [ -x "$qemu" ] || qemu=qemu-system-aarch64
+fi
+command -v "$qemu" >/dev/null 2>&1 || die "QEMU executable not found: $qemu"
+
+set -- -machine raspi4b -accel tcg -display none -nic none
+if [ -z "$kernel$dtb$image" ]; then
+    exec "$qemu" "$@" -S -serial null -monitor stdio
+fi
+
+for guest_file in "$kernel" "$dtb" "$image"; do
+    [ -n "$guest_file" ] && [ -f "$guest_file" ] && [ -r "$guest_file" ] ||
+        die "supply readable files with --kernel, --dtb and --image"
+done
+
+# QEMU's -drive parser interprets doubled commas as literal commas.
+escaped_image=$(printf '%s' "$image" | sed 's/,/,,/g')
+exec "$qemu" "$@" -serial mon:stdio -kernel "$kernel" -dtb "$dtb" \
+    -append "$cmdline" -drive "if=sd,format=raw,file=$escaped_image,snapshot=on"

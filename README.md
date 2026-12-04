@@ -8,6 +8,7 @@ German version: [README_de.md](README_de.md)
 
 - `Q9-Flux-68k/` — 68000/OS-9 emulator and board model
 - `Q9-Flux-x86/` — x86/OS9000 emulator work
+- [Q9-Flux-PI400](Q9-Flux-PI400/) — Raspberry Pi 400 development using QEMU’s Pi 4B machine
 - `Q9-Flux-Devices/` — shared device projects such as Q9-Frame
 
 Architecture-specific implementation remains inside the corresponding
