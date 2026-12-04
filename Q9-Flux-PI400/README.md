@@ -84,6 +84,7 @@ cd ../../../Q9-OS
 PATH="/opt/homebrew/opt/llvm/bin:$PATH" \
 Q9A_MMU=identity Q9A_DHF=1 \
 Q9A_DD_CONFIG=driver/remote/dhf/desc/dd.json \
+Q9A_EXTRA_DEVICES=driver/remote/dhf/desc/h1.json:driver/remote/dwio/desc/h0.json \
 sh kernel/kernel_arm64/build.sh kernel/kernel_arm64/build/dhf
 mkdir -p ../Q9SDK/DIST/ARM64/Pi400
 cp kernel/kernel_arm64/build/dhf/q9boot.elf ../Q9SDK/DIST/ARM64/Pi400/
@@ -101,6 +102,19 @@ Q9-Flux-PI400/bin/flux-q9-arm64 \
 Use `--readonly` to prevent writes. Exit with `halt` or Ctrl+A followed by X.
 The launcher accepts `--image` and `--qemu` for different builds. The host
 root is exposed directly, so guest writes change its files.
+
+With `Q9A_EXTRA_DEVICES` as above, `/h1` is a second name for `/dd`. `/h0` is an
+RFM drive over DriveWire. It needs a running DriveWire server and the
+`--drivewire` option with the server's TCP port:
+
+```sh
+../DriveWire/swift/.build/release/drivewire-server --tcp-port 65504 \
+  --rfm-root ../Q9SDK/DIST/ARM64/DriveWire/rfm-share &
+Q9-Flux-PI400/bin/flux-q9-arm64 --root ../Q9SDK/DIST/ARM64/Pi400/DD --drivewire 65504
+```
+
+`/h0` then shows the server's `rfm-share/DD`. Without the option, an access to
+`/h0` fails and `/dd` and `/h1` work as before.
 
 Run the QEMU register tests, including 64-bit guest addresses, with:
 
