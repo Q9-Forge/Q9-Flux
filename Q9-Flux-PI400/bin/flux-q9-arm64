@@ -6,19 +6,23 @@ qemu=${Q9FLUX_PI400_QEMU:-"$here/build/qemu-system-aarch64"}
 image=${Q9FLUX_Q9_IMAGE:-"$here/../../Q9SDK/DIST/ARM64/Pi400/q9boot.elf"}
 root=
 readonly=off
+drivewire=
 usage() {
     cat <<'HELP'
 Usage: flux-q9-arm64 --root DIRECTORY [--image Q9BOOT] [--qemu QEMU] [--readonly]
+                     [--drivewire PORT]
 
 Boot the Q9 ARM64 virt image with DIRECTORY as the /dd DHF filesystem.
 The directory must contain the Q9 CMDS directory and init.mod.
+--drivewire connects the virtio console to a DriveWire server on 127.0.0.1:PORT,
+for RFM drives such as /h0.
 HELP
 }
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --root|--image|--qemu)
+        --root|--image|--qemu|--drivewire)
             [ "$#" -ge 2 ] || { echo "Missing argument for $1" >&2; exit 2; }
-            case "$1" in --root) root=$2 ;; --image) image=$2 ;; --qemu) qemu=$2 ;; esac
+            case "$1" in --root) root=$2 ;; --image) image=$2 ;; --qemu) qemu=$2 ;; --drivewire) drivewire=$2 ;; esac
             shift 2 ;;
         --readonly) readonly=on; shift ;;
         --help|-h) usage; exit 0 ;;
@@ -28,8 +32,18 @@ done
 [ -n "$root" ] && [ -d "$root" ] || { echo 'A host directory is required with --root' >&2; exit 2; }
 [ -f "$image" ] || { echo "Q9 image not found: $image" >&2; exit 2; }
 [ -x "$qemu" ] || { echo "QEMU executable not found: $qemu" >&2; exit 2; }
+case "$drivewire" in
+    '') ;;
+    *[!0-9]*) echo "--drivewire needs a TCP port number" >&2; exit 2 ;;
+esac
 root=$(CDPATH= cd -- "$root" && pwd)
 escaped_root=$(printf '%s' "$root" | sed 's/,/,,/g')
+if [ -n "$drivewire" ]; then
+    set -- -global virtio-mmio.force-legacy=false -device virtio-serial-device \
+        -chardev "socket,id=dw,host=127.0.0.1,port=$drivewire" -device virtconsole,chardev=dw
+else
+    set --
+fi
 exec "$qemu" -machine virt,gic-version=2 -accel tcg -cpu cortex-a72 \
     -smp 1 -m 128M -kernel "$image" -nographic -nic none \
-    -device "q9-dhf,root=$escaped_root,readonly=$readonly"
+    -device "q9-dhf,root=$escaped_root,readonly=$readonly" "$@"
