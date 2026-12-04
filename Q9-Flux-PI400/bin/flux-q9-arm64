@@ -1,0 +1,35 @@
+#!/bin/sh
+# Start Q9 ARM64 virt with the shared QEMU DHF device.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+qemu=${Q9FLUX_PI400_QEMU:-"$here/build/qemu-system-aarch64"}
+image=${Q9FLUX_Q9_IMAGE:-"$here/../../Q9SDK/DIST/ARM64/Pi400/q9boot.elf"}
+root=
+readonly=off
+usage() {
+    cat <<'HELP'
+Usage: flux-q9-arm64 --root DIRECTORY [--image Q9BOOT] [--qemu QEMU] [--readonly]
+
+Boot the Q9 ARM64 virt image with DIRECTORY as the /dd DHF filesystem.
+The directory must contain the Q9 CMDS directory and init.mod.
+HELP
+}
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --root|--image|--qemu)
+            [ "$#" -ge 2 ] || { echo "Missing argument for $1" >&2; exit 2; }
+            case "$1" in --root) root=$2 ;; --image) image=$2 ;; --qemu) qemu=$2 ;; esac
+            shift 2 ;;
+        --readonly) readonly=on; shift ;;
+        --help|-h) usage; exit 0 ;;
+        *) echo "Unknown option: $1" >&2; exit 2 ;;
+    esac
+done
+[ -n "$root" ] && [ -d "$root" ] || { echo 'A host directory is required with --root' >&2; exit 2; }
+[ -f "$image" ] || { echo "Q9 image not found: $image" >&2; exit 2; }
+[ -x "$qemu" ] || { echo "QEMU executable not found: $qemu" >&2; exit 2; }
+root=$(CDPATH= cd -- "$root" && pwd)
+escaped_root=$(printf '%s' "$root" | sed 's/,/,,/g')
+exec "$qemu" -machine virt,gic-version=2 -accel tcg -cpu cortex-a72 \
+    -smp 1 -m 128M -kernel "$image" -nographic -nic none \
+    -device "q9-dhf,root=$escaped_root,readonly=$readonly"

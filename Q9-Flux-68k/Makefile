@@ -186,7 +186,7 @@ DEVDESC_SRC = src/kernel/devdesc.c src/kernel/devschema.c src/kernel/devreg.c \
               src/devices/framebuf/framebuf.c src/devices/clut/clut.c \
               src/devices/duart68681/duart68681.c src/devices/rtc72421/rtc72421.c \
               src/devices/timer_irq/timer_irq.c src/devices/nettty/nettty.c \
-              src/devices/remap/remap.c src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
+              src/devices/remap/remap.c src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c ../Q9-Flux-Devices/DHF/src/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
               src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
               src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
               src/devices/audioout/mixer.c src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c ../Q9-Flux-Devices/vs1053/src/flacdec.c \
@@ -215,6 +215,7 @@ BOARD_HDR = src/kernel/q9board.h src/kernel/q9boardrun.h src/kernel/q9gdbstub.h 
             src/devices/duart68681/duart68681.h src/devices/rtc72421/rtc72421.h \
             src/devices/timer_irq/timer_irq.h src/devices/nettty/nettty.h \
             src/devices/remap/remap.h src/devices/dhf/q9_dhf.h \
+            ../Q9-Flux-Devices/DHF/include/dhf_host_fs.h ../Q9-Flux-Devices/DHF/include/dhf_proto.h ../Q9-Flux-Devices/DHF/include/dhf_shared.h \
             src/devices/i82786/q9_i82786.h ../Q9-Flux-Devices/i82786/src/i82786.h ../Q9-Flux-Devices/i82786/src/i82786_regs.h \
             src/devices/ym2151/q9_ym2151.h ../Q9-Flux-Devices/ym2151/src/ym2151.h ../Q9-Flux-Devices/ym2151/src/ym2151_tables.h \
             src/devices/audioout/audioout.h src/devices/audioout/mixer.h \
@@ -440,7 +441,7 @@ test-gf1:
 
 test-dhf:
 	@mkdir -p $(BUILD)/$(PLATFORM_DIR)
-	$(CC) $(CFLAGS) test/13_test_dhf.c src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
+	$(CC) $(CFLAGS) test/13_test_dhf.c src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c ../Q9-Flux-Devices/DHF/src/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
 	    -o $(BUILD)/$(PLATFORM_DIR)/test_dhf
 	$(BUILD)/$(PLATFORM_DIR)/test_dhf
 
@@ -460,7 +461,7 @@ test-dhf-driver: $(MUSASHI_OBJS) $(DEVDESC_OBJS) $(DHFDRV_MOD)
 	    src/devices/remap/remap.c \
 	    src/devices/mc6845/mc6845.c src/devices/clut/clut.c \
 	    src/devices/nic/q9nic.c src/devices/framebuf/framebuf.c \
-	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
+	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c ../Q9-Flux-Devices/DHF/src/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
 	    src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
 	    src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
 	    src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c ../Q9-Flux-Devices/vs1053/src/flacdec.c \
@@ -514,7 +515,7 @@ test-io-dispatch: $(MUSASHI_OBJS) $(DEVDESC_OBJS)
 	    src/devices/remap/remap.c \
 	    src/devices/mc6845/mc6845.c src/devices/clut/clut.c \
 	    src/devices/nic/q9nic.c src/devices/framebuf/framebuf.c \
-	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c src/devices/dhf/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
+	    src/devices/dhf/q9_dhf.c src/devices/dhf/dhf_emu_device.c ../Q9-Flux-Devices/DHF/src/dhf_host_fs.c src/devices/dhf/dhf_socket_client.c \
 	    src/devices/i82786/q9_i82786.c ../Q9-Flux-Devices/i82786/src/i82786.c ../Q9-Flux-Devices/i82786/src/i82786_dp.c ../Q9-Flux-Devices/i82786/src/i82786_gp.c \
 	    src/devices/ym2151/q9_ym2151.c ../Q9-Flux-Devices/ym2151/src/ym2151.c src/devices/audioout/audioout.c \
 	    src/devices/vs1053/q9_vs1053.c ../Q9-Flux-Devices/vs1053/src/vs1053.c ../Q9-Flux-Devices/vs1053/src/flacdec.c \

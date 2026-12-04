@@ -7,3 +7,6 @@
 [submodule "Q9-Flux-x86/third_party/qemu"]
 	path = Q9-Flux-x86/third_party/qemu
 	url = https://gitlab.com/qemu-project/qemu.git
+[submodule "Q9-Flux-PI400/third_party/qemu"]
+	path = Q9-Flux-PI400/third_party/qemu
+	url = https://gitlab.com/qemu-project/qemu.git

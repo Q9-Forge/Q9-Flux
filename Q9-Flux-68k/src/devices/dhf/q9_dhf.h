@@ -10,7 +10,7 @@
 //         Gast-RAM, D0-D2 = Handle/Laenge/Flags, s. dhf_proto.h/dhf_shared.h) UND es gibt schon
 //         einen dazu passenden 68k-Treiber (Q9-OS/Q9-DHFDRV-68k/driver/dhfdrv.c).
 //
-//         Registerfenster = struct dhf_shared (dhf_shared.h), 28 Byte, big-endian, ueber
+//         Registerfenster = struct dhf_shared (dhf_shared.h), 32 Byte, big-endian, ueber
 //         dhf_emu_device_read8/write8/... byteweise/wortweise ansprechbar (bereits "devreg-
 //         Vtable-kompatibel" geschrieben, s. dhf_emu_device.h Kopfkommentar).
 //

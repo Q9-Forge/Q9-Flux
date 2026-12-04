@@ -1,0 +1,111 @@
+# Q9-Flux-PI400
+
+QEMU reference environment for Raspberry Pi 400 development. The upstream
+`raspi4b` machine models the Raspberry Pi 4B with four Cortex-A72 cores and
+2 GiB of RAM. Use the Pi 4B device tree for the emulated board. For device
+coverage, see the [QEMU Raspberry Pi documentation](https://www.qemu.org/docs/master/system/arm/raspi.html).
+
+## Start the emulator
+
+Install an AArch64 system emulator with `raspi4b` support (QEMU 9.0 or later).
+On macOS, Homebrew provides it with `brew install qemu`. From this directory:
+
+```sh
+bin/flux-pi400
+```
+
+This starts a paused board in the QEMU monitor. Enter `info cpus` to inspect
+the four cores and `quit` to exit.
+
+## Boot a Linux guest
+
+Provide a 64-bit Pi kernel, the matching Pi 4B device tree and a raw SD
+image. Guest files can be stored in the ignored `local_images/` directory.
+QEMU's SD controller expects a power-of-two image size.
+
+```sh
+bin/flux-pi400 \
+    --kernel local_images/kernel8.img \
+    --dtb local_images/bcm2711-rpi-4-b.dtb \
+    --image local_images/raspios.img
+```
+
+The launcher boots with the PL011 serial console and uses `/dev/mmcblk1p2` as
+the root filesystem. Use `--append` if your image needs a different kernel
+command line. SD writes go to a temporary snapshot. Press Ctrl+A then X to
+exit QEMU or Ctrl+A then C to switch to its monitor.
+
+## Build the pinned QEMU source
+
+As in the x86 component, QEMU runs as an external emulator and its upstream
+source is pinned to v11.1.1 in `third_party/qemu` (GPL-2.0-or-later). From the repository
+root, initialise it with:
+
+```sh
+git submodule update --init Q9-Flux-PI400/third_party/qemu
+```
+
+With the [QEMU build dependencies](https://www.qemu.org/docs/master/devel/build-environment.html)
+installed, build from this component directory:
+
+```sh
+mkdir -p build
+cd build
+../third_party/qemu/configure --target-list=aarch64-softmmu
+make -j4
+```
+
+The launcher checks `build/qemu-system-aarch64` before searching PATH.
+Use `--qemu PATH` or `Q9FLUX_PI400_QEMU` to select another executable.
+
+## Q9 ARM64 with direct host filesystem
+
+The shared [DHF device](../Q9-Flux-Devices/DHF/) provides `/dd` directly
+from a host directory. The Q9 ARM64 setup uses QEMU's `virt` machine.
+The DHF manager and driver are ports of the existing 68k modules.
+
+From the Q9-Flux repository root, install the overlay into the pinned QEMU
+checkout and build the emulator:
+
+```sh
+git submodule update --init Q9-Flux-PI400/third_party/qemu
+python3 Q9-Flux-Devices/DHF/qemu/setup.py
+mkdir -p Q9-Flux-PI400/build
+cd Q9-Flux-PI400/build
+../third_party/qemu/configure --target-list=aarch64-softmmu --disable-docs
+ninja qemu-system-aarch64
+```
+
+With sibling `Q9-OS` and `Q9-Tools` checkouts, build the Q9 image and create a
+local `/dd` from the generated system files:
+
+```sh
+cd ../../../Q9-OS
+PATH="/opt/homebrew/opt/llvm/bin:$PATH" \
+Q9A_MMU=identity Q9A_DHF=1 \
+Q9A_DD_CONFIG=driver/remote/dhf/desc/dd.json \
+sh kernel/kernel_arm64/build.sh kernel/kernel_arm64/build/dhf
+mkdir -p ../Q9SDK/DIST/ARM64/Pi400
+cp kernel/kernel_arm64/build/dhf/q9boot.elf ../Q9SDK/DIST/ARM64/Pi400/
+cp -R kernel/kernel_arm64/build/dhf/rootfs/DD ../Q9SDK/DIST/ARM64/Pi400/
+```
+
+The `cp` command is for creating a new local directory. From Q9-Flux, start
+Q9 with:
+
+```sh
+Q9-Flux-PI400/bin/flux-q9-arm64 \
+  --root ../Q9SDK/DIST/ARM64/Pi400/DD
+```
+
+Use `--readonly` to prevent writes. Exit with `halt` or Ctrl+A followed by X.
+The launcher accepts `--image` and `--qemu` for different builds. The host
+root is exposed directly, so guest writes change its files.
+
+Run the QEMU register tests, including 64-bit guest addresses, with:
+
+```sh
+python3 Q9-Flux-Devices/DHF/qemu/tests/qtest.py Q9-Flux-PI400/build/qemu-system-aarch64
+python3 Q9-Flux-Devices/DHF/qemu/tests/qtest.py Q9-Flux-PI400/build/qemu-system-aarch64 --high
+python3 ../Q9-OS/kernel/kernel_arm64/tests/dhf_test.py
+```
