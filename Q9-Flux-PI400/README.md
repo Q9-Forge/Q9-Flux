@@ -103,6 +103,19 @@ Use `--readonly` to prevent writes. Exit with `halt` or Ctrl+A followed by X.
 The launcher accepts `--image` and `--qemu` for different builds. The host
 root is exposed directly, so guest writes change its files.
 
+`--memory SIZE` sets the guest RAM, for example `256M` or `1G`. The default is
+`128M` (or `Q9FLUX_Q9_MEMORY`); sizes from `32M` to `3G` are accepted. The Q9
+loader reads the RAM size from QEMU's device tree and keeps the first 16 MiB
+for itself and the kernel, so `mfree` shows about 16 MiB less than SIZE:
+
+```sh
+Q9-Flux-PI400/bin/flux-q9-arm64 --root ../Q9SDK/DIST/ARM64/Pi400/DD --memory 256M
+```
+
+Q9 uses no RAM above the 4-GiB address, which is why the limit is 3 GiB above
+virt's RAM base. With `Q9A_MMU=identity`, the usable RAM ends on a 2-MiB
+boundary. Images built before Q9-OS read the device tree always use 128 MiB.
+
 With `Q9A_EXTRA_DEVICES` as above, `/h1` is a second name for `/dd`. `/h0` is an
 RFM drive over DriveWire. It needs a running DriveWire server and the
 `--drivewire` option with the server's TCP port:
@@ -122,4 +135,13 @@ Run the QEMU register tests, including 64-bit guest addresses, with:
 python3 Q9-Flux-Devices/DHF/qemu/tests/qtest.py Q9-Flux-PI400/build/qemu-system-aarch64
 python3 Q9-Flux-Devices/DHF/qemu/tests/qtest.py Q9-Flux-PI400/build/qemu-system-aarch64 --high
 python3 ../Q9-OS/kernel/kernel_arm64/tests/dhf_test.py
+```
+
+Test `--memory` option parsing, and with a built image also `mfree` for several
+RAM sizes, with:
+
+```sh
+python3 Q9-Flux-PI400/tests/flux_q9_arm64_test.py
+python3 Q9-Flux-PI400/tests/flux_q9_arm64_test.py \
+  --image ../Q9SDK/DIST/ARM64/Pi400/q9boot.elf --root ../Q9SDK/DIST/ARM64/Pi400/DD
 ```
