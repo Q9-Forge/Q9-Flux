@@ -4,25 +4,31 @@ set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 qemu=${Q9FLUX_PI400_QEMU:-"$here/build/qemu-system-aarch64"}
 image=${Q9FLUX_Q9_IMAGE:-"$here/../../Q9SDK/DIST/ARM64/Pi400/q9boot.elf"}
+memory=${Q9FLUX_Q9_MEMORY:-128M}
 root=
 readonly=off
 drivewire=
 usage() {
     cat <<'HELP'
 Usage: flux-q9-arm64 --root DIRECTORY [--image Q9BOOT] [--qemu QEMU] [--readonly]
-                     [--drivewire PORT]
+                     [--memory SIZE] [--drivewire PORT]
 
 Boot the Q9 ARM64 virt image with DIRECTORY as the /dd DHF filesystem.
 The directory must contain the Q9 CMDS directory and init.mod.
+--memory sets the guest RAM, for example 256M or 1G (default 128M, from 32M to 3G).
+The first 16 MiB hold the loader and kernel; the rest is free for Q9.
 --drivewire connects the virtio console to a DriveWire server on 127.0.0.1:PORT,
 for RFM drives such as /h0.
 HELP
 }
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --root|--image|--qemu|--drivewire)
+        --root|--image|--qemu|--drivewire|--memory)
             [ "$#" -ge 2 ] || { echo "Missing argument for $1" >&2; exit 2; }
-            case "$1" in --root) root=$2 ;; --image) image=$2 ;; --qemu) qemu=$2 ;; --drivewire) drivewire=$2 ;; esac
+            case "$1" in
+                --root) root=$2 ;; --image) image=$2 ;; --qemu) qemu=$2 ;;
+                --drivewire) drivewire=$2 ;; --memory) memory=$2 ;;
+            esac
             shift 2 ;;
         --readonly) readonly=on; shift ;;
         --help|-h) usage; exit 0 ;;
@@ -36,6 +42,19 @@ case "$drivewire" in
     '') ;;
     *[!0-9]*) echo "--drivewire needs a TCP port number" >&2; exit 2 ;;
 esac
+# Q9 uses RAM below the 4-GiB address limit: at most 3 GiB above virt's RAM base.
+case "$memory" in
+    *[Gg]) amount=${memory%?}; scale=1024 ;;
+    *[Mm]) amount=${memory%?}; scale=1 ;;
+    *) amount=; scale=1 ;;
+esac
+case "$amount" in
+    ''|0*|*[!0-9]*|?????*) echo "--memory needs a size from 32M to 3G, such as 256M or 1G" >&2; exit 2 ;;
+esac
+memory_mib=$((amount * scale))
+if [ "$memory_mib" -lt 32 ] || [ "$memory_mib" -gt 3072 ]; then
+    echo "--memory needs a size from 32M to 3G, such as 256M or 1G" >&2; exit 2
+fi
 root=$(CDPATH= cd -- "$root" && pwd)
 escaped_root=$(printf '%s' "$root" | sed 's/,/,,/g')
 if [ -n "$drivewire" ]; then
@@ -45,5 +64,5 @@ else
     set --
 fi
 exec "$qemu" -machine virt,gic-version=2 -accel tcg -cpu cortex-a72 \
-    -smp 1 -m 128M -kernel "$image" -nographic -nic none \
+    -smp 1 -m "${memory_mib}M" -kernel "$image" -nographic -nic none \
     -device "q9-dhf,root=$escaped_root,readonly=$readonly" "$@"
