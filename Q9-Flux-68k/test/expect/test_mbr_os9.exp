@@ -3,6 +3,8 @@
 set script_dir [file dirname [file normalize [info script]]]
 cd [file normalize "$script_dir/../.."]
 set timeout 240
+# Shell prompt: "<directory># " (bash, e.g. "/dd/HOME/ROOT# ") or "$" (mshell).
+set prompt {(/[^\r\n ]*# |\$ ?)$}
 log_file -noappend test/expect/results/test_mbr_os9.log
 spawn ./build/native/q9.exe test/cf/emu_mbr_raw_test.q9
 expect "devices online"
@@ -12,25 +14,25 @@ expect -re {User name\?:}
 send "super\r"
 expect -re {Password[^:]*:}
 send "Al35uUbC\r"
-expect -re {\$ ?$}
+expect -re $prompt
 send "load /dd/CMDS/BOOTOBJS/d\r"
-expect -re {\$ ?$}
+expect -re $prompt
 send "iniz d\r"
-expect -re {\$ ?$}
+expect -re $prompt
 send "mdir mbr\r"
-expect -re {\$ ?$}
+expect -re $prompt
 send "load /dd/CMDS/mbr\r"
-expect -re {\$ ?$}
+expect -re $prompt
 send "chd /dd/PROJECTS\r"
-expect -re {\$ ?$}
+expect -re $prompt
 send "mbr /d@ /dd/PROJECTS/pcf.tmpl /dd/PROJECTS/rbf.tmpl\r"
 expect {
-    -re {Descriptor erzeugt:} { puts "MBR_DESCRIPTOR_GENERATED" }
-    -re {FAT direkt|RBF direkt|MBR:} { puts "MBR_MEDIA_DETECTED" }
+    -re {Descriptor created:} { puts "MBR_DESCRIPTOR_GENERATED" }
+    -re {FAT at LSN 0|RBF at LSN 0|MBR:} { puts "MBR_MEDIA_DETECTED" }
     timeout { puts "MBR_GENERATOR_TIMEOUT" }
 }
-expect -re {\$ ?$}
+expect -re $prompt
 send "list d0\r"
-expect -re {\$ ?$}
+expect -re $prompt
 send "\x1d"
 expect eof
