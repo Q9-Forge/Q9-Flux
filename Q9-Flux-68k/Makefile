@@ -1,5 +1,5 @@
 #═════════════════════════════════════════════════════════════════════════════════════════════════
-# File:   Makefile                                                                        Ver. 4.51
+# File:   Makefile                                                                        Ver. 4.52
 # Owner:  AF
 # Desc.:  Q9-Flux Build-System (68030-Emulator fuer echtes OS-9/68k, seit 6.5/6.8 mit RISC-V32-
 #         Bring-up-Vorbereitung).
@@ -70,6 +70,7 @@
 #         │      │ (src/devices/gf1 + Q9-Flux-Devices/gf1), test-gf1 (in "test")                 │
 # 26-11-29│ 4.51 │ VS1053b spielt FLAC: Q9-Flux-Devices/vs1053/src/flacdec.c ueberall neben     │ Ada
 #         │      │ vs1053.c                                                                     │
+# 26-12-06│ 4.52 │ test-fpu (in "test"): FMOVEM-Hosttest test/22_test_fpu_fmovem.c        │ cla
 #═════════╧══════╧═════════════════════════════════════════════════════════════════════════╧══════
 
 CC      = gcc
@@ -338,12 +339,17 @@ endif
 #───────────────────────────────────────────────────────────────────────────────────────────────
 # test / clean
 #───────────────────────────────────────────────────────────────────────────────────────────────
-test: test-pmmu test-gdbstub test-symbols test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-boardcfg-save test-ym2151 test-vs1053 test-lmc1992 test-gf1 test-dhf test-dhf-driver
+test: test-pmmu test-fpu test-gdbstub test-symbols test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-boardcfg-save test-ym2151 test-vs1053 test-lmc1992 test-gf1 test-dhf test-dhf-driver
 
 # Isolierter 68030-PMMU-Hosttest: keine Board-Geraete oder OS-Images.
 test-pmmu: $(MUSASHI_OBJS)
 	$(CC) $(MUSASHI_CFLAGS) test/16_test_pmmu.c $(MUSASHI_OBJS) -lm -o $(BUILD)/$(PLATFORM_DIR)/test_pmmu
 	$(BUILD)/$(PLATFORM_DIR)/test_pmmu
+
+# Isolated FMOVEM host test of the 68030 FPU (context switch layout, register lists).
+test-fpu: $(MUSASHI_OBJS)
+	$(CC) $(MUSASHI_CFLAGS) -Wall -Wextra -Werror test/22_test_fpu_fmovem.c $(MUSASHI_OBJS) -lm -o $(BUILD)/$(PLATFORM_DIR)/test_fpu
+	$(BUILD)/$(PLATFORM_DIR)/test_fpu
 
 # GDB RSP gegen ein synthetisches 68k-ROM: Registers, Memory, Breakpoints, Continue, Step.
 test-gdbstub: $(BUILD)/$(PLATFORM_DIR)/q9.exe
@@ -822,7 +828,7 @@ clean:
 distclean: clean
 	rm -rf $(BUILD)
 
-.PHONY: test-pmmu build host native q9fat test test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-dhf test-dhf-driver test-audio-tone demo-ym2151 test-ym2151 test-vs1053 test-lmc1992 test-gf1 test-riscv test-rvboard test-rvtimer test-rvextirq test-rvnuttx test-gdbstub clean distclean
+.PHONY: test-pmmu test-fpu build host native q9fat test test-cf-sector test-devschema test-devdesc test-io-dispatch test-ansi test-screenbuf test-widgets test-procspawn test-input test-listview test-filelist test-filedialog test-useslot test-dhf test-dhf-driver test-audio-tone demo-ym2151 test-ym2151 test-vs1053 test-lmc1992 test-gf1 test-riscv test-rvboard test-rvtimer test-rvextirq test-rvnuttx test-gdbstub clean distclean
 
 #─────────────────────────────────────────────────────────────────────────────────────────────────
 # EOF Makefile                                                                            Ver. 4.50
