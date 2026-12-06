@@ -4,11 +4,14 @@
 // Description:  Host test of FMOVEM in the Musashi FPU (68030 with coprocessor), without a Q9
 //               board or OS. Covers the FPU context switch of the Q9-System kernel (data and
 //               control registers to and from (d16,An)), the memory order of the M68000 PRM
-//               (FP0 and FPCR at the lowest address), predecrement/postincrement lists and
-//               dynamic lists. Before the fix a multi-register FMOVEM evaluated its <ea> once
+//               (FP0 and FPCR at the lowest address), the transfer order of a predecrement list
+//               (FP7 first, from the highest address down, checked with a log of the writes),
+//               predecrement/postincrement lists, dynamic lists, the empty list, the control
+//               registers with -(An)/(An)+ and the modes (d8,An,Xn), (xxx).W, (xxx).L,
+//               (d16,PC) and (d8,PC,Xn). Before the fix a multi-register FMOVEM evaluated its <ea> once
 //               per register and read the following instruction words as displacements.
 // Owner:        cla / afoe
-// Version:      0.10
+// Version:      0.20
 //
 // This file is part of the Q9-Forge repository. See https://github.com/Q9-Forge.
 //
@@ -17,6 +20,8 @@
 // Date    | Ver.| Description                                                              | By
 //---------+-----+--------------------------------------------------------------------------+------
 // 26-12-06| 0.10| Initial version                                                          | cla
+// 26-12-06| 0.20| Transfer order of -(An) (FP7 first), (d8,An,Xn), absolute and PC-relative | cla
+//         |     | modes, empty list, control registers with -(An)/(An)+ (review of #10)    |
 //---------+-----+--------------------------------------------------------------------------+------
 #include <stdint.h>
 #include <stdio.h>
@@ -40,9 +45,19 @@
 #define OP_NOP          0x4E71u
 #define SR_DONE         0x2700u     // STOP operand at the regular end of the test code
 #define SR_LINE_F       0x2701u     // STOP operand in the F-line handler
+#define ABS_W_AREA      0x3000u     // target of the (xxx).W case
+#define ABS_L_AREA      0x3100u     // target of the (xxx).L case
+#define PCREL_AREA      0x3200u     // source of the (d16,PC) case
+#define PCIX_OFS        0x0040u     // source of the (d8,PC,Xn) case: code start + this
+#define INDEX_VALUE     0x0010u     // D1 in the indexed cases
+#define BRIEF_D1_LONG   0x1800u     // brief extension word: index D1.L, scale 1, plus d8
+#define MAX_WRITE_LOG   256u        // byte writes kept in the write log
 
 static uint8_t ram[RAM_SIZE];
 static unsigned accesses_outside_ram;
+static int write_log_on;                   // 1 while byte writes are logged
+static unsigned write_log[MAX_WRITE_LOG];  // addresses of the logged byte writes, in order
+static unsigned write_log_len;
 
 unsigned int m68k_read_memory_8(unsigned int a) {
     if (a >= RAM_SIZE) { accesses_outside_ram++; return 0; }
@@ -56,6 +71,7 @@ unsigned int m68k_read_memory_32(unsigned int a) {
 }
 void m68k_write_memory_8(unsigned int a, unsigned int v) {
     if (a >= RAM_SIZE) { accesses_outside_ram++; return; }
+    if (write_log_on && write_log_len < MAX_WRITE_LOG) write_log[write_log_len++] = a;
     ram[a] = (uint8_t)v;
 }
 void m68k_write_memory_16(unsigned int a, unsigned int v) {
@@ -137,6 +153,8 @@ static void start(void) {
     put32(VEC_SSP, INITIAL_SSP); put32(VEC_PC, CODE); put32(VEC_LINE_F, LINE_F_HANDLER);
     put16(LINE_F_HANDLER, OP_STOP); put16(LINE_F_HANDLER + 2, SR_LINE_F);
     accesses_outside_ram = 0;
+    write_log_on = 0;
+    write_log_len = 0;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -245,7 +263,9 @@ static int check_predec_postinc(void) {
     put16(pc, OP_STOP); put16(pc + 2, SR_DONE);
     m68k_pulse_reset();
     for (i = 0; i < 8; i++) REG_FP[i] = fp_pattern(i, 0);
+    write_log_on = 1;
     if (run_to(pc, "predecrement")) return 1;
+    write_log_on = 0;
     sp = m68k_get_reg(NULL, M68K_REG_A7);
     if (sp != INITIAL_SSP - 3u * FP_EXT_SIZE || !mem_is_fp(sp, fp_pattern(0, 0)) ||
         !mem_is_fp(sp + FP_EXT_SIZE, fp_pattern(2, 0)) || !mem_is_fp(sp + 2u * FP_EXT_SIZE, fp_pattern(5, 0))) {
@@ -253,6 +273,29 @@ static int check_predec_postinc(void) {
         return 1;
     }
     puts("PASS FMOVEM.X FP0/FP2/FP5,-(A7): FP0 at the lowest address");
+    // Transfer order of the M68000 PRM: FP5 (highest address) first, FP0 last; every register
+    // is written completely before the next one.
+    {
+        unsigned k, slot, last = 3u;
+        if (write_log_len != 3u * FP_EXT_SIZE) {
+            fprintf(stderr, "FAIL predecrement order: %u byte writes, expected %u\n", write_log_len,
+                    3u * FP_EXT_SIZE);
+            return 1;
+        }
+        for (k = 0; k < write_log_len; k++) {
+            if (write_log[k] < sp || write_log[k] >= sp + 3u * FP_EXT_SIZE) {
+                fprintf(stderr, "FAIL predecrement order: write at %04x outside the list\n", write_log[k]);
+                return 1;
+            }
+            slot = (write_log[k] - sp) / FP_EXT_SIZE;
+            if (slot > last || (k % FP_EXT_SIZE == 0) != (slot != last) || slot != 2u - k / FP_EXT_SIZE) {
+                fprintf(stderr, "FAIL predecrement order: write %u goes to slot %u\n", k, slot);
+                return 1;
+            }
+            last = slot;
+        }
+    }
+    puts("PASS FMOVEM.X FP0/FP2/FP5,-(A7): transfer order FP5, FP2, FP0 (highest address first)");
 
     pc = CODE;
     put16(pc, 0xF21F); put16(pc + 2, 0xD0A4); pc += 4;   // FMOVEM.X (A7)+,FP0/FP2/FP5
@@ -327,6 +370,155 @@ static int check_control_immediate(void) {
 }
 
 //-------------------------------------------------------------------------------------------------
+// Function:     check_indexed_absolute
+// Description:  FMOVEM.X FP1/FP3,(d8,A1,D1.L), FMOVEM.X FP2,(xxx).W and FMOVEM.X FP6,(xxx).L:
+//               layout at the computed address and exactly one extension word or address read
+//               (the following STOP must be reached).
+// Parameter:    void
+// Return:       int                              0 on success
+//-------------------------------------------------------------------------------------------------
+static int check_indexed_absolute(void) {
+    unsigned pc = CODE;
+    unsigned target = SAVE_AREA + INDEX_VALUE + 4u;
+    int i;
+
+    start();
+    put16(pc, 0xF231); put16(pc + 2, 0xF050); put16(pc + 4, BRIEF_D1_LONG | 4u); pc += 6; // FMOVEM.X FP1/FP3,4(A1,D1.L)
+    put16(pc, 0xF238); put16(pc + 2, 0xF020); put16(pc + 4, ABS_W_AREA); pc += 6;         // FMOVEM.X FP2,(xxx).W
+    put16(pc, 0xF239); put16(pc + 2, 0xF002); put32(pc + 4, ABS_L_AREA); pc += 8;         // FMOVEM.X FP6,(xxx).L
+    put16(pc, OP_STOP); put16(pc + 2, SR_DONE);
+    m68k_pulse_reset();
+    m68k_set_reg(M68K_REG_A1, SAVE_AREA);
+    m68k_set_reg(M68K_REG_D1, INDEX_VALUE);
+    for (i = 0; i < 8; i++) REG_FP[i] = fp_pattern(i, 0);
+    if (run_to(pc, "indexed/absolute")) return 1;
+    if (!mem_is_fp(target, fp_pattern(1, 0)) || !mem_is_fp(target + FP_EXT_SIZE, fp_pattern(3, 0))) {
+        fputs("FAIL FMOVEM.X FP1/FP3,(d8,A1,D1.L)\n", stderr);
+        return 1;
+    }
+    if (!mem_is_fp(ABS_W_AREA, fp_pattern(2, 0)) || !mem_is_fp(ABS_L_AREA, fp_pattern(6, 0))) {
+        fputs("FAIL FMOVEM.X to (xxx).W/(xxx).L\n", stderr);
+        return 1;
+    }
+    puts("PASS FMOVEM.X to (d8,An,Xn), (xxx).W and (xxx).L: layout and instruction stream");
+    return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     check_pc_relative
+// Description:  FMOVEM.X (d16,PC),FP4 and FMOVEM.X (d8,PC,D1.L),FP5/FP7: the source lies
+//               relative to the extension word, the list is loaded in control list order.
+// Parameter:    void
+// Return:       int                              0 on success
+//-------------------------------------------------------------------------------------------------
+static int check_pc_relative(void) {
+    unsigned pc = CODE;
+    unsigned pcix_src = CODE + PCIX_OFS;
+    unsigned ext;
+    int i;
+
+    start();
+    ext = pc + 4u;
+    put16(pc, 0xF23A); put16(pc + 2, 0xD008); put16(pc + 4, PCREL_AREA - ext); pc += 6;  // FMOVEM.X (d16,PC),FP4
+    ext = pc + 4u;
+    put16(pc, 0xF23B); put16(pc + 2, 0xD005);                                            // FMOVEM.X (d8,PC,D1.L),FP5/FP7
+    put16(pc + 4, BRIEF_D1_LONG | ((pcix_src - INDEX_VALUE - ext) & 0xFFu)); pc += 6;
+    put16(pc, OP_STOP); put16(pc + 2, SR_DONE);
+    m68k_pulse_reset();
+    m68k_set_reg(M68K_REG_D1, INDEX_VALUE);
+    for (i = 0; i < 8; i++) REG_FP[i] = fp_pattern(i, 1);
+    put32(PCREL_AREA, (uint32)fp_pattern(4, 0).high << 16);
+    put32(PCREL_AREA + 4, (uint32)(fp_pattern(4, 0).low >> 32)); put32(PCREL_AREA + 8, (uint32)fp_pattern(4, 0).low);
+    put32(pcix_src, (uint32)fp_pattern(5, 0).high << 16);
+    put32(pcix_src + 4, (uint32)(fp_pattern(5, 0).low >> 32)); put32(pcix_src + 8, (uint32)fp_pattern(5, 0).low);
+    put32(pcix_src + 12, (uint32)fp_pattern(7, 0).high << 16);
+    put32(pcix_src + 16, (uint32)(fp_pattern(7, 0).low >> 32)); put32(pcix_src + 20, (uint32)fp_pattern(7, 0).low);
+    if (run_to(pc, "PC-relative")) return 1;
+    for (i = 0; i < 8; i++) {
+        int loaded = i == 4 || i == 5 || i == 7;
+        if (!fp_equal(REG_FP[i], fp_pattern(i, loaded ? 0 : 1))) {
+            fprintf(stderr, "FAIL PC-relative FMOVEM.X: FP%d\n", i);
+            return 1;
+        }
+    }
+    puts("PASS FMOVEM.X (d16,PC),FP4 and (d8,PC,Xn),FP5/FP7");
+    return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     check_empty_list
+// Description:  FMOVEM.X with an empty list to (d16,A1) and to -(A7): nothing is written, the
+//               displacement is still read once, A7 does not move.
+// Parameter:    void
+// Return:       int                              0 on success
+//-------------------------------------------------------------------------------------------------
+static int check_empty_list(void) {
+    unsigned pc = CODE;
+    int i;
+
+    start();
+    put16(pc, 0xF229); put16(pc + 2, 0xF000); put16(pc + 4, SAVE_FP_OFS); pc += 6;   // FMOVEM.X <none>,d16(A1)
+    put16(pc, 0xF227); put16(pc + 2, 0xE000); pc += 4;                              // FMOVEM.X <none>,-(A7)
+    put16(pc, OP_STOP); put16(pc + 2, SR_DONE);
+    m68k_pulse_reset();
+    m68k_set_reg(M68K_REG_A1, SAVE_AREA);
+    for (i = 0; i < 8; i++) REG_FP[i] = fp_pattern(i, 0);
+    write_log_on = 1;
+    if (run_to(pc, "empty list")) return 1;
+    write_log_on = 0;
+    if (write_log_len != 0 || m68k_get_reg(NULL, M68K_REG_A7) != INITIAL_SSP) {
+        fprintf(stderr, "FAIL empty list: %u byte writes, A7=%08x\n", write_log_len,
+                m68k_get_reg(NULL, M68K_REG_A7));
+        return 1;
+    }
+    puts("PASS FMOVEM.X with an empty list: no write, A7 unchanged, PC right");
+    return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Function:     check_control_predec_postinc
+// Description:  FMOVEM.L FPCR/FPSR/FPIAR,-(A7) and back with (A7)+, plus FMOVEM.L FPIAR,-(A7)
+//               alone: A7 moves by 4 per register, FPCR lies at the lowest address.
+// Parameter:    void
+// Return:       int                              0 on success
+//-------------------------------------------------------------------------------------------------
+static int check_control_predec_postinc(void) {
+    unsigned pc = CODE, sp;
+
+    start();
+    put16(pc, 0xF227); put16(pc + 2, 0xBC00); pc += 4;   // FMOVEM.L FPCR/FPSR/FPIAR,-(A7)
+    put16(pc, 0xF227); put16(pc + 2, 0xA400); pc += 4;   // FMOVEM.L FPIAR,-(A7)
+    put16(pc, OP_STOP); put16(pc + 2, SR_DONE);
+    m68k_pulse_reset();
+    REG_FPCR = 0x00000030u; REG_FPSR = 0x00000400u; REG_FPIAR = 0x0000ABCDu;
+    if (run_to(pc, "control predecrement")) return 1;
+    sp = m68k_get_reg(NULL, M68K_REG_A7);
+    if (sp != INITIAL_SSP - 16u || m68k_read_memory_32(sp) != 0x0000ABCDu ||
+        m68k_read_memory_32(sp + 4) != 0x00000030u || m68k_read_memory_32(sp + 8) != 0x00000400u ||
+        m68k_read_memory_32(sp + 12) != 0x0000ABCDu) {
+        fprintf(stderr, "FAIL FMOVEM.L control,-(A7): A7=%08x or layout\n", sp);
+        return 1;
+    }
+    puts("PASS FMOVEM.L FPCR/FPSR/FPIAR,-(A7) and FPIAR,-(A7): A7 and layout");
+
+    pc = CODE;
+    put16(pc, 0xF21F); put16(pc + 2, 0x8400); pc += 4;   // FMOVEM.L (A7)+,FPIAR
+    put16(pc, 0xF21F); put16(pc + 2, 0x9C00); pc += 4;   // FMOVEM.L (A7)+,FPCR/FPSR/FPIAR
+    put16(pc, OP_STOP); put16(pc + 2, SR_DONE);
+    m68k_pulse_reset();
+    m68k_set_reg(M68K_REG_A7, sp);
+    REG_FPCR = 0; REG_FPSR = 0; REG_FPIAR = 0;
+    if (run_to(pc, "control postincrement")) return 1;
+    if (m68k_get_reg(NULL, M68K_REG_A7) != INITIAL_SSP || REG_FPCR != 0x00000030u ||
+        REG_FPSR != 0x00000400u || REG_FPIAR != 0x0000ABCDu) {
+        fputs("FAIL FMOVEM.L (A7)+,control\n", stderr);
+        return 1;
+    }
+    puts("PASS FMOVEM.L (A7)+,FPIAR and (A7)+,FPCR/FPSR/FPIAR: A7 and values");
+    return 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Function:     main
 // Description:  Run all FMOVEM checks on a 68030.
 // Parameter:    void
@@ -336,7 +528,8 @@ int main(void) {
     m68k_init();
     m68k_set_cpu_type(M68K_CPU_TYPE_68030);
     if (check_context_switch() || check_predec_postinc() || check_dynamic_list() ||
-        check_control_immediate()) {
+        check_control_immediate() || check_indexed_absolute() || check_pc_relative() ||
+        check_empty_list() || check_control_predec_postinc()) {
         return 1;
     }
     puts("ALL FMOVEM CHECKS PASSED");

@@ -1736,7 +1736,9 @@ static void fmove_fpcr(uint16 w2)
 // Q9 rewrite (see Q9_VENDOR.md): one effective address for the whole list
 // (fmovem_ea), dynamic lists (mode 1/3, list in Dn) and the memory order of the
 // M68000 PRM: FP0 always at the lowest address. In predecrement mode bit n of
-// the list selects FPn, in the other modes bit 7-n selects FPn.
+// the list selects FPn and the registers are transferred FP7 first, from the
+// highest address down (M68000 PRM, FMOVEM); in the other modes bit 7-n selects
+// FPn and the transfer starts with FP0 at the lowest address.
 static void fmovem(uint16 w2)
 {
 	int i;
@@ -1764,11 +1766,24 @@ static void fmovem(uint16 w2)
 		fatalerror("040fpu0: FMOVEM: ea mode %d reg %d unimplemented at %08X\n", (ea >> 3) & 0x7, ea & 0x7, REG_PC-4);
 	}
 
+	if (predec)		// only FP regs to mem (checked above): FP7 first, downwards
+	{
+		addr += count * 12;
+		for (i = 7; i >= 0; i--)
+		{
+			if (reglist & (1 << i))
+			{
+				addr -= 12;
+				store_extended_float80(addr, REG_FP[i]);
+				USE_CYCLES(2);
+			}
+		}
+		return;
+	}
+
 	for (i = 0; i < 8; i++)		// i = FP register number, lowest address first
 	{
-		int bit = predec ? (1 << i) : (0x80 >> i);
-
-		if (reglist & bit)
+		if (reglist & (0x80 >> i))
 		{
 			if (dir)	// From FP regs to mem
 			{

@@ -110,5 +110,11 @@ mshell (`$`-Prompt, `mdir` funktioniert) — s. ARBEITSPLAN.md 5.4.
     System lief danach minutenlang durch den Adressraum (sah aus wie eine
     200-fache Verlangsamung). Zugleich: Speicherreihenfolge nach M68000 PRM
     (FP0 bzw. FPCR an der niedrigsten Adresse; vorher lag FP7 unten) und
-    dynamische Registerlisten (Modus 1/3, Liste in Dn). Hosttest
-    `test/22_test_fpu_fmovem.c` (`make test-fpu`).
+    dynamische Registerlisten (Modus 1/3, Liste in Dn). Bei `-(An)`
+    überträgt `fmovem()` die Register in der Reihenfolge des PRM: FP7
+    zuerst, von der höchsten Adresse abwärts (das Speicherbild ist dasselbe).
+    Die Steuerregister bleiben in der festen Reihenfolge FPCR, FPSR, FPIAR.
+    Hosttest `test/22_test_fpu_fmovem.c` (`make test-fpu`), mit
+    Schreibprotokoll für die Reihenfolge und den Modi `(d8,An,Xn)`,
+    `(xxx).W/L`, `(d16,PC)`, `(d8,PC,Xn)`, leere Liste und Steuerregister
+    mit `-(An)`/`(An)+`.
