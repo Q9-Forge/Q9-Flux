@@ -1632,11 +1632,85 @@ static void fmove_reg_mem(uint16 w2)
 	USE_CYCLES(12);
 }
 
+// Q9 addition (see Q9_VENDOR.md): a multi-register FMOVEM computes its effective
+// address once and then walks through memory. The former code evaluated the
+// <ea> again for every register, so (d16,An), (d8,An,Xn) and absolute modes read
+// their extension words again from the following instructions, and (An) wrote
+// every register to the same place.
+// Returns 1 and the address of the lowest register in *addr for a memory mode;
+// (An)+ and -(An) adjust An by the whole transfer size. Returns 0 for register
+// and immediate modes, which the caller handles itself.
+static int fmovem_ea(int ea, uint32 size, uint32 *addr)
+{
+	int mode = (ea >> 3) & 0x7;
+	int reg = ea & 0x7;
+
+	switch (mode)
+	{
+		case 2:		// (An)
+			*addr = REG_A[reg];
+			return 1;
+		case 3:		// (An)+
+			*addr = REG_A[reg];
+			REG_A[reg] += size;
+			return 1;
+		case 4:		// -(An)
+			REG_A[reg] -= size;
+			*addr = REG_A[reg];
+			return 1;
+		case 5:		// (d16,An)
+			*addr = EA_AY_DI_32();
+			return 1;
+		case 6:		// (d8,An,Xn)
+			*addr = EA_AY_IX_32();
+			return 1;
+		case 7:
+			switch (reg)
+			{
+				case 0:	*addr = EA_AW_32();	return 1;	// (xxx).W
+				case 1:	*addr = EA_AL_32();	return 1;	// (xxx).L
+				case 2:	*addr = EA_PCDI_32();	return 1;	// (d16,PC)
+				case 3:	*addr = EA_PCIX_32();	return 1;	// (d8,PC,Xn)
+				default:	return 0;			// #<data>
+			}
+		default:	// Dn, An
+			return 0;
+	}
+}
+
 static void fmove_fpcr(uint16 w2)
 {
 	int ea = REG_IR & 0x3f;
 	int dir = (w2 >> 13) & 0x1;
 	int reg = (w2 >> 10) & 0x7;
+	uint32 count = ((reg >> 2) & 1) + ((reg >> 1) & 1) + (reg & 1);
+	uint32 addr;
+
+	// Q9: memory modes use one effective address; FPCR lies at the lowest
+	// address, then FPSR, then FPIAR (M68000 PRM, FMOVEM control registers).
+	if (fmovem_ea(ea, count * 4, &addr))
+	{
+		if (dir)	// From system control reg to <ea>
+		{
+			if (reg & 4) { m68ki_write_32(addr, REG_FPCR); addr += 4; }
+			if (reg & 2) { m68ki_write_32(addr, REG_FPSR); addr += 4; }
+			if (reg & 1) { m68ki_write_32(addr, REG_FPIAR); }
+		}
+		else		// From <ea> to system control reg
+		{
+			if (reg & 4)
+			{
+				REG_FPCR = m68ki_read_32(addr);
+				addr += 4;
+				// JFF: need to update rounding mode from softfloat module
+				float_rounding_mode = (REG_FPCR >> 4) & 0x3;
+			}
+			if (reg & 2) { REG_FPSR = m68ki_read_32(addr); addr += 4; }
+			if (reg & 1) { REG_FPIAR = m68ki_read_32(addr); }
+		}
+		USE_CYCLES(10);
+		return;
+	}
 
 	if (dir)	// From system control reg to <ea>
 	{
@@ -1659,92 +1733,53 @@ static void fmove_fpcr(uint16 w2)
 	USE_CYCLES(10);
 }
 
+// Q9 rewrite (see Q9_VENDOR.md): one effective address for the whole list
+// (fmovem_ea), dynamic lists (mode 1/3, list in Dn) and the memory order of the
+// M68000 PRM: FP0 always at the lowest address. In predecrement mode bit n of
+// the list selects FPn, in the other modes bit 7-n selects FPn.
 static void fmovem(uint16 w2)
 {
 	int i;
 	int ea = REG_IR & 0x3f;
 	int dir = (w2 >> 13) & 0x1;
 	int mode = (w2 >> 11) & 0x3;
-	int reglist = w2 & 0xff;
+	int predec = (mode & 2) == 0;
+	int reglist = (mode & 1) ? (REG_D[(w2 >> 4) & 0x7] & 0xff) : (w2 & 0xff);
+	uint32 count = 0;
+	uint32 addr;
 
-	if (dir)	// From FP regs to mem
+	if (predec && !dir)
 	{
-		switch (mode)
+		fatalerror("040fpu0: FMOVEM: predecrement list to FP regs at %08X\n", REG_PC-4);
+	}
+	for (i = 0; i < 8; i++)
 	{
-	  	case 2:		// (JFF): Static register list, postincrement or control addressing mode.     
-	    {
-	      int imode = (ea >> 3) & 0x7;
-	      int reg = (ea & 0x7);
-	      int di_mode = imode == 5;	      
-	      uint32 di_mode_ea = di_mode ? (REG_A[reg]+MAKE_INT_16(m68ki_read_imm_16())) : 0;
-	      for (i=0; i < 8; i++)
-			{
-			  if (reglist & (1 << i))
-			    {
-			      WRITE_EA_FPE(imode,reg, REG_FP[7-i],di_mode_ea);
-			      USE_CYCLES(2);
-			      if (di_mode)
-				{
-				  di_mode_ea += 12;
-				}
-		    	}
-			}
-	      break;
-	   	 }
-			case 0:		// Static register list, predecrement addressing mode
-			{
-	      int imode = (ea >> 3) & 0x7;
-	      int reg = (ea & 0x7);
-	      // the "di_mode_ea" parameter kludge is required here else WRITE_EA_FPE would have
-	      // to call EA_AY_DI_32() (that advances PC & reads displacement) each time
-	      // when the proper behaviour is 1) read once, 2) increment ea for each matching register
-	      // this forces to pre-read the mode (named "imode") so we can decide to read displacement, only once
-	      int di_mode = imode == 5;	      
-	      uint32 di_mode_ea =  di_mode ? (REG_A[reg]+MAKE_INT_16(m68ki_read_imm_16())) : 0;
-				for (i=0; i < 8; i++)
-				{
-					if (reglist & (1 << i))
-					{
-		 			    WRITE_EA_FPE(imode,reg, REG_FP[i],di_mode_ea);
-						USE_CYCLES(2);
-					    if (di_mode)
-						{
-						  di_mode_ea += 12;
-						}
-					}
-				}
-				break;
-			}
-
-			default:	fatalerror("040fpu0: FMOVEM: mode %d unimplemented at %08X\n", mode, REG_PC-4);
+		if (reglist & (1 << i))
+		{
+			count++;
 		}
 	}
-	else		// From mem to FP regs
+	if (!fmovem_ea(ea, count * 12, &addr))
 	{
-		switch (mode)
-		{
-			case 2:		// Static register list, postincrement addressing mode
-			{
-		      int imode = (ea >> 3) & 0x7;
-		      int reg = (ea & 0x7);
-		      int di_mode = imode == 5;	    
-		      uint32 di_mode_ea = di_mode ? (REG_A[reg]+MAKE_INT_16(m68ki_read_imm_16())) : 0;
-				for (i=0; i < 8; i++)
-				{
-					if (reglist & (1 << i))
-					{
-		   			   	REG_FP[7-i] = READ_EA_FPE(imode,reg,di_mode_ea);
-						USE_CYCLES(2);
-					    if (di_mode)
-						{
-						  di_mode_ea += 12;
-						}
-					}
-				}
-				break;
-			}
+		fatalerror("040fpu0: FMOVEM: ea mode %d reg %d unimplemented at %08X\n", (ea >> 3) & 0x7, ea & 0x7, REG_PC-4);
+	}
 
-			default:	fatalerror("040fpu0: FMOVEM: mode %d unimplemented at %08X\n", mode, REG_PC-4);
+	for (i = 0; i < 8; i++)		// i = FP register number, lowest address first
+	{
+		int bit = predec ? (1 << i) : (0x80 >> i);
+
+		if (reglist & bit)
+		{
+			if (dir)	// From FP regs to mem
+			{
+				store_extended_float80(addr, REG_FP[i]);
+			}
+			else		// From mem to FP regs
+			{
+				REG_FP[i] = load_extended_float80(addr);
+			}
+			addr += 12;
+			USE_CYCLES(2);
 		}
 	}
 }

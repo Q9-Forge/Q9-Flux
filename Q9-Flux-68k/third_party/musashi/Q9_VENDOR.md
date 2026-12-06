@@ -93,3 +93,22 @@ mshell (`$`-Prompt, `mdir` funktioniert) — s. ARBEITSPLAN.md 5.4.
 9. **68030-MMU-Befehle privilegiert**: User-Modus loest vor der Befehls-
    ausfuehrung die Privileg-Ausnahme aus (MC68030UM 9.8); Hosttest prueft,
    dass ein PMOVE den TT0-Inhalt dabei nicht veraendert.
+
+## Q9-eigene Änderung: FMOVEM mit mehreren Registern (2026-12-06)
+
+10. **`m68kfpu.c` — FMOVEM berechnet seine effektive Adresse einmal**
+    (`fmovem_ea()`): Vorher wurde `<ea>` für jedes Register neu
+    ausgewertet. `FMOVEM.L FPCR/FPSR/FPIAR,(d16,An)` las dadurch die
+    folgenden Befehlswörter als weitere Verschiebungen, schrieb auf falsche
+    Adressen und setzte den PC hinter das nächste Befehlswort; `(An)`
+    schrieb alle Register auf dieselbe Stelle, `(d8,An,Xn)` und absolute
+    Adressen lasen ihre Erweiterungswörter mehrfach. Der Q9-System-Kernel
+    sichert beim Prozesswechsel den FPU-Kontext genau so (`FSAVE`, dann
+    `FMOVEM.X FP0-FP7` und `FMOVEM.L FPCR/FPSR/FPIAR` nach `(d16,An)`).
+    Folge: Der erste Prozesswechsel nach dem ersten FPU-Befehl eines
+    Prozesses zerstörte Kernelspeicher bis hin zur Vektortabelle, das
+    System lief danach minutenlang durch den Adressraum (sah aus wie eine
+    200-fache Verlangsamung). Zugleich: Speicherreihenfolge nach M68000 PRM
+    (FP0 bzw. FPCR an der niedrigsten Adresse; vorher lag FP7 unten) und
+    dynamische Registerlisten (Modus 1/3, Liste in Dn). Hosttest
+    `test/22_test_fpu_fmovem.c` (`make test-fpu`).
