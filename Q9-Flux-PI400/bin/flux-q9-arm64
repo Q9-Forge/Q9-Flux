@@ -22,6 +22,7 @@ The directory must contain the Q9 CMDS directory and init.mod.
 The first 16 MiB hold the loader and kernel; the rest is free for Q9.
 --drivewire connects the virtio console to a DriveWire server on 127.0.0.1:PORT,
 for RFM drives such as /h0.
+--q9-info prints the configurations this emulator offers (for q9emu).
 HELP
 }
 while [ "$#" -gt 0 ]; do
@@ -35,6 +36,7 @@ while [ "$#" -gt 0 ]; do
             shift 2 ;;
         --readonly) readonly=on; shift ;;
         --help|-h) usage; exit 0 ;;
+        --q9-info) printf '%s\n' 'q9-info 1' 'config ARM64/VIRT QEMU virt, cortex-a72, /dd through q9-dhf'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done

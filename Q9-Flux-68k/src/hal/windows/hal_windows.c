@@ -379,6 +379,15 @@ int main(int argc, char **argv)
     const char *cf_path  = NULL;                        /* --cf                                   */
     const char *net_mode = NULL;                        /* --net                                  */
 
+    /* --q9-info: maschinenlesbare Auskunft fuer q9emu (Q9SDK DEVTOOLS), vor dem Launcher und
+       ohne Terminal: Zeile "q9-info 1", danach je Konfiguration "config <ARCH>/<NAME> <Text>". */
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--q9-info") == 0) {
+            printf("q9-info 1\nconfig 68K/CB030 CB030 board (68030), board configurations *.q9\n");
+            return 0;
+        }
+    }
+
     for (int i = 1; i < argc; i++) {
         /* --rom ist die aktuelle Schreibweise; --cb030 bleibt als stilles Alias
            erhalten, damit aeltere Skripte/Testrezepte weiterlaufen. */

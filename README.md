@@ -15,6 +15,18 @@ Architecture-specific implementation remains inside the corresponding
 component directory. Local emulator images, private profiles and archives
 are ignored and must not be committed.
 
+## Asking an emulator what it offers
+
+Every Q9-Flux emulator answers `--q9-info` without starting, for `q9emu` in
+the Q9SDK (`DEVTOOLS`). The first line is `q9-info 1` (format version), then
+one line per configuration: `config <ARCH>/<NAME> <description>`.
+
+| Program | Configurations |
+|---|---|
+| `q9.exe` (Q9-Flux-68k) | `68K/CB030` |
+| `flux-q9-arm64` | `ARM64/VIRT` |
+| `flux-pi400` | `ARM64/PI400` |
+
 ## License
 
 Q9-Flux's own code is licensed under the [MIT License](LICENSE). Several
