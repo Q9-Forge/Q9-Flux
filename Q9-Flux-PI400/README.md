@@ -51,9 +51,13 @@ installed, build from this component directory:
 ```sh
 mkdir -p build
 cd build
-../third_party/qemu/configure --target-list=aarch64-softmmu
+../third_party/qemu/configure --target-list=aarch64-softmmu --disable-pvg
 make -j4
 ```
+
+`--disable-pvg` leaves out QEMU's paravirtualized graphics for macOS guests
+(`apple-gfx`): Q9 does not use it, and QEMU 11.1.1 does not build it with the
+macOS 27 SDK (`PGTask_t` is unavailable there).
 
 The launchers look for `qemu-system-aarch64` beside themselves (packaged copies,
 such as the SDK add-on `flux`), then in `build/`, before searching PATH.
@@ -73,7 +77,7 @@ git submodule update --init Q9-Flux-PI400/third_party/qemu
 python3 Q9-Flux-Devices/DHF/qemu/setup.py
 mkdir -p Q9-Flux-PI400/build
 cd Q9-Flux-PI400/build
-../third_party/qemu/configure --target-list=aarch64-softmmu --disable-docs
+../third_party/qemu/configure --target-list=aarch64-softmmu --disable-docs --disable-pvg
 ninja qemu-system-aarch64
 ```
 
