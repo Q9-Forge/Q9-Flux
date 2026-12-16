@@ -2,7 +2,10 @@
 # Start Q9 ARM64 virt with the shared QEMU DHF device.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-qemu=${Q9FLUX_PI400_QEMU:-"$here/build/qemu-system-aarch64"}
+# QEMU beside this launcher (a packaged emulator, e.g. the SDK add-on flux), else the build here
+beside=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/qemu-system-aarch64
+if [ -x "$beside" ]; then default_qemu=$beside; else default_qemu=$here/build/qemu-system-aarch64; fi
+qemu=${Q9FLUX_PI400_QEMU:-"$default_qemu"}
 image=${Q9FLUX_Q9_IMAGE:-"$here/../../Q9SDK/DIST/ARM64/Pi400/q9boot.elf"}
 memory=${Q9FLUX_Q9_MEMORY:-128M}
 root=

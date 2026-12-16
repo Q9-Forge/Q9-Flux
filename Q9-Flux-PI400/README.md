@@ -55,7 +55,8 @@ cd build
 make -j4
 ```
 
-The launcher checks `build/qemu-system-aarch64` before searching PATH.
+The launchers look for `qemu-system-aarch64` beside themselves (packaged copies,
+such as the SDK add-on `flux`), then in `build/`, before searching PATH.
 Use `--qemu PATH` or `Q9FLUX_PI400_QEMU` to select another executable.
 
 ## Q9 ARM64 with direct host filesystem
