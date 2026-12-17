@@ -150,3 +150,52 @@ python3 Q9-Flux-PI400/tests/flux_q9_arm64_test.py
 python3 Q9-Flux-PI400/tests/flux_q9_arm64_test.py \
   --image ../Q9SDK/DIST/ARM64/Pi400/q9boot.elf --root ../Q9SDK/DIST/ARM64/Pi400/DD
 ```
+
+## Q9 on the Raspberry Pi 400
+
+The overlay in [`qemu/`](qemu/) extends the `raspi4b` machine so that the Q9 Pi 400
+loader `q9pi400.img` runs unchanged:
+
+- `-drive if=sd,index=1` is the card in the EMMC2 slot, where the Pi 4/400 has its
+  SD socket (index 0 stays on the EMMC bus behind the GPIO routing, as before);
+- the firmware properties for the GPIO expander (SD I/O voltage, GPIO 132) and
+  `NOTIFY_XHCI_RESET` succeed, and EMMC2 runs at 100 MHz;
+- `-machine raspi4b,pi400=on` adds the BCM2711 PCIe root complex at `0xfd500000`
+  with the VL805 xHCI (1106:3483) on bus 1 and the built-in USB keyboard, and,
+  without `-dtb`, a minimal device tree (the Pi firmware passes its own; Q9 only
+  reads the memory nodes, which QEMU adds).
+
+The PCIe model covers what the polled Q9 boot driver uses (link status, the
+configuration window `0x8000`/`0x9000` and the outbound window CPU `0x6_0000_0000`
+to PCI `0xf800_0000`); interrupts are not delivered.
+
+Install the overlay (after the DHF overlay, if used) and build as above:
+
+```sh
+python3 Q9-Flux-PI400/qemu/setup.py
+cd Q9-Flux-PI400/build && ninja qemu-system-aarch64
+```
+
+The SD image must be SDHC like every card Q9 accepts: larger than 2 GiB and, for
+QEMU, a power of two. Partition 1 is FAT32 with `q9boot` and the files of the
+distribution. Start Q9 with the screen in a window and the keyboard on it:
+
+```sh
+Q9-Flux-PI400/bin/flux-pi400 --q9 sd.img --kernel q9pi400.img
+```
+
+The kernel defaults to `q9pi400.img` beside the SD image. SD writes go to a
+temporary snapshot. Loader errors appear on the serial console (the terminal).
+`--display none --monitor-socket PATH` runs headless with the QEMU monitor on a
+Unix socket (`sendkey`, `screendump`).
+
+Test the option parsing, and with an SD image also boot, screen and keyboard:
+
+```sh
+python3 Q9-Flux-PI400/tests/flux_q9_pi400_test.py
+python3 Q9-Flux-PI400/tests/flux_q9_pi400_test.py --sd sd.img --kernel q9pi400.img \
+  --qemu Q9-Flux-PI400/build/qemu-system-aarch64
+```
+
+The boot test checks the screen by its text lines: the prompt after boot, and
+more lines after `dir` typed on the keyboard.
