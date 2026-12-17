@@ -27,6 +27,7 @@ je Konfiguration eine Zeile `config <ARCH>/<NAME> <Beschreibung>`.
 | `q9.exe` (Q9-Flux-68k) | `68K/CB030` |
 | `flux-q9-arm64` | `ARM64/VIRT` |
 | `flux-pi400` | `ARM64/PI400` |
+| `flux-pizero` | `ARM32/PIZERO` |
 
 ## Lizenz
 
