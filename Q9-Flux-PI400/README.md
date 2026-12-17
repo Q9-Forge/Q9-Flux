@@ -51,7 +51,7 @@ installed, build from this component directory:
 ```sh
 mkdir -p build
 cd build
-../third_party/qemu/configure --target-list=aarch64-softmmu --disable-pvg
+../third_party/qemu/configure --target-list=aarch64-softmmu,arm-softmmu --disable-pvg
 make -j4
 ```
 
@@ -77,7 +77,7 @@ git submodule update --init Q9-Flux-PI400/third_party/qemu
 python3 Q9-Flux-Devices/DHF/qemu/setup.py
 mkdir -p Q9-Flux-PI400/build
 cd Q9-Flux-PI400/build
-../third_party/qemu/configure --target-list=aarch64-softmmu --disable-docs --disable-pvg
+../third_party/qemu/configure --target-list=aarch64-softmmu,arm-softmmu --disable-docs --disable-pvg
 ninja qemu-system-aarch64
 ```
 
@@ -199,3 +199,33 @@ python3 Q9-Flux-PI400/tests/flux_q9_pi400_test.py --sd sd.img --kernel q9pi400.i
 
 The boot test checks the screen by its text lines: the prompt after boot, and
 more lines after `dir` typed on the keyboard.
+
+## Q9 on the Raspberry Pi Zero
+
+QEMU's `raspi0` machine (ARM1176, built with the target `arm-softmmu`, upstream as
+it is) runs the Q9 ARM32 port of `Q9-OS/kernel/ports/arm32` unchanged. The Q9 shell
+is on the serial console, WinMan on the HDMI output:
+
+```sh
+Q9-Flux-PI400/bin/flux-pizero --q9 sd.img --kernel q9zero.img
+```
+
+The loader `q9zero.img` is loaded raw at `0x8000`, as the Pi firmware does; it
+defaults to `q9zero.img` beside the SD image. The SD image is a 4 GiB (SDHC) card
+with FAT32 partition 1 holding the `rootfs/DD` files of the ARM32 build (for
+example `fat create sd.img --size 4G --tree rootfs/DD`, Q9-Tools). A USB hub with
+keyboard and mouse is attached; SD writes go to a temporary snapshot.
+`--display none --monitor-socket PATH` runs headless. The launcher looks for
+`qemu-system-arm` beside itself, then in `build/`, then in PATH.
+
+Test the option parsing, and with an SD image also the shell on the serial
+console (`mdir`, `dir /dd`, `devs`):
+
+```sh
+python3 Q9-Flux-PI400/tests/flux_pizero_test.py
+python3 Q9-Flux-PI400/tests/flux_pizero_test.py --sd sd.img --kernel q9zero.img \
+  --qemu Q9-Flux-PI400/build/qemu-system-arm
+```
+
+The full port suite is `python3 kernel/ports/arm32/test.py` in Q9-OS (Arm GNU
+Toolchain, `qemu-system-arm` in PATH, mtools).

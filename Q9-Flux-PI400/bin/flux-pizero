@@ -1,0 +1,81 @@
+#!/bin/sh
+# Q9-Flux launcher for Q9 on the Raspberry Pi Zero (QEMU raspi0, ARM1176).
+set -eu
+
+qemu=${Q9FLUX_PIZERO_QEMU:-}
+sd=
+kernel=
+display=
+monitor=
+
+usage() {
+    cat <<'HELP'
+Usage: flux-pizero --q9 SDIMAGE [--kernel PATH] [--display TYPE] [--monitor-socket PATH]
+
+Runs Q9 on QEMU's Raspberry Pi Zero (raspi0, ARM1176). The SD image is the card
+(FAT32 partition 1 with q9boot); the loader q9zero.img is loaded raw at 0x8000,
+as the Pi firmware does. The Q9 shell is on the serial console (this terminal),
+WinMan on the HDMI output (a window). A USB hub with keyboard and mouse is
+attached. The card must be SDHC (larger than 2 GiB, a power of two). SD writes
+go to a temporary snapshot.
+
+  --q9 SDIMAGE      SD card image
+  --kernel PATH     q9zero.img (default: beside the SD image)
+  --display TYPE    QEMU display (default: QEMU's default window; none = headless)
+  --monitor-socket PATH  QEMU monitor on a Unix socket (sendkey, screendump)
+  --qemu PATH       Override the QEMU executable (qemu-system-arm)
+  --q9-info         Print the configurations this emulator offers (for q9emu)
+  --help            Show this help
+HELP
+}
+
+die() {
+    printf 'flux-pizero: %s\n' "$*" >&2
+    exit 2
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --help|-h) usage; exit 0 ;;
+        --q9-info) printf '%s\n' 'q9-info 1' 'config ARM32/PIZERO QEMU raspi0, Raspberry Pi Zero'; exit 0 ;;
+        --q9|--kernel|--display|--monitor-socket|--qemu)
+            [ "$#" -ge 2 ] || die "missing argument for $1"
+            case "$1" in
+                --q9) sd=$2 ;;
+                --kernel) kernel=$2 ;;
+                --display) display=$2 ;;
+                --monitor-socket) monitor=$2 ;;
+                --qemu) qemu=$2 ;;
+            esac
+            shift 2
+            ;;
+        *) die "unknown option: $1" ;;
+    esac
+done
+
+[ -n "$sd" ] || { usage >&2; exit 2; }
+if [ -z "$qemu" ]; then
+    here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+    qemu=$here/qemu-system-arm
+    [ -x "$qemu" ] || qemu=$here/../build/qemu-system-arm
+    [ -x "$qemu" ] || qemu=qemu-system-arm
+fi
+command -v "$qemu" >/dev/null 2>&1 || die "QEMU executable not found: $qemu"
+[ -f "$sd" ] && [ -r "$sd" ] || die "SD image not readable: $sd"
+[ -n "$kernel" ] || kernel=$(CDPATH= cd -- "$(dirname -- "$sd")" && pwd)/q9zero.img
+[ -f "$kernel" ] && [ -r "$kernel" ] || die "Q9 Pi Zero loader not readable: $kernel (--kernel)"
+size=$(wc -c < "$sd" | tr -d ' ')
+[ "$size" -gt 2147483648 ] || die "SD image must be SDHC, larger than 2 GiB: $sd"
+[ $((size & (size - 1))) -eq 0 ] || die "SD image size must be a power of two: $sd"
+
+escaped_sd=$(printf '%s' "$sd" | sed 's/,/,,/g')
+escaped_kernel=$(printf '%s' "$kernel" | sed 's/,/,,/g')
+set -- -M raspi0 -accel tcg \
+    -device "loader,file=$escaped_kernel,addr=0x8000,cpu-num=0,force-raw=on" \
+    -drive "if=sd,format=raw,file=$escaped_sd,snapshot=on" \
+    -device usb-hub,port=1 -device usb-kbd,port=1.1 -device usb-mouse,port=1.2
+[ -z "$display" ] || set -- "$@" -display "$display"
+if [ -n "$monitor" ]; then
+    exec "$qemu" "$@" -serial stdio -monitor "unix:$monitor,server,nowait"
+fi
+exec "$qemu" "$@" -serial mon:stdio
