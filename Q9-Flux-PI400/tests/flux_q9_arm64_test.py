@@ -21,6 +21,7 @@ from pathlib import Path
 component = Path(__file__).resolve().parents[1]
 launcher = component / 'bin/flux-q9-arm64'
 MiB = 1 << 20
+PROMPTS = (b'q9$ ', b'q9> ')            # q9sh; older images
 
 
 def options_test():
@@ -62,11 +63,12 @@ def options_test():
 
 
 def expect(process, marker, timeout=30):
+    markers = marker if isinstance(marker, tuple) else (marker,)
     selector = selectors.DefaultSelector()
     selector.register(process.stdout, selectors.EVENT_READ)
     data = bytearray()
     deadline = time.monotonic() + timeout
-    while marker not in data:
+    while not any(m in data for m in markers):
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not selector.select(remaining):
             raise AssertionError(f'missing {marker!r}: {bytes(data)!r}')
@@ -82,10 +84,10 @@ def free_bytes(arguments, size):
     process = subprocess.Popen(['sh', str(launcher), *arguments, '--readonly', '--memory', size],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
-        expect(process, b'q9> ')
+        expect(process, PROMPTS)
         process.stdin.write(b'mfree\r')
         process.stdin.flush()
-        output = expect(process, b'q9> ').decode(errors='replace')
+        output = expect(process, PROMPTS).decode(errors='replace')
     finally:
         process.kill()
         process.wait()
