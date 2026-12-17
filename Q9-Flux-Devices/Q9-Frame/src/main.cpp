@@ -279,7 +279,7 @@ static void take_screenshot(SDL_Renderer* ren, int w, int h) {
     struct tm tmv;
     localtime_r(&t, &tmv);
     char filename[128];
-    strftime(filename, sizeof(filename), "q9frame_screenshot_%Y%m%d_%H%M%S.bmp", &tmv);
+    strftime(filename, sizeof(filename), "q9frame_%Y%m%d_%H%M%S.bmp", &tmv);
     const char* home = getenv("HOME");
     char path[512];
     snprintf(path, sizeof(path), "%s/Desktop/%s", home ? home : ".", filename);
