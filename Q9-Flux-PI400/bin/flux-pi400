@@ -21,6 +21,7 @@ With no guest files, starts paused in the QEMU monitor for board inspection.
   --image PATH      Raw SD image (writes go to a temporary snapshot)
   --append STRING   Replace the Linux kernel command line
   --qemu PATH       Override the QEMU executable
+  --q9-info         Print the configurations this emulator offers (for q9emu)
   --help            Show this help
 HELP
 }
@@ -33,6 +34,7 @@ die() {
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --help|-h) usage; exit 0 ;;
+        --q9-info) printf '%s\n' 'q9-info 1' 'config ARM64/PI400 QEMU raspi4b, Raspberry Pi 4B / Pi 400'; exit 0 ;;
         --kernel|--dtb|--image|--append|--qemu)
             [ "$#" -ge 2 ] || die "missing argument for $1"
             case "$1" in

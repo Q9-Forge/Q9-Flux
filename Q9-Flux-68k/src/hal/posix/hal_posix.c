@@ -306,6 +306,7 @@ const char *q9_hal_target(void)
 //           (Taste B), geht es im selben Prozess direkt weiter, genau wie beim Config-Datei-Weg.
 // Call:     q9.exe                                                    (Configurator)
 //           q9.exe [<config[.q9]>] [--rom <rom>] [--cf <image>] [--net nat|vmnet|bridge:<if>]
+//           q9.exe --q9-info                                          (Auskunft fuer q9emu)
 //════════════════════════════════════════════════════════════════════════════════════════════════
 int main(int argc, char **argv)
 {
@@ -313,6 +314,15 @@ int main(int argc, char **argv)
     const char *rom_path = NULL;                        /* --rom                                  */
     const char *cf_path  = NULL;                        /* --cf                                   */
     const char *net_mode = NULL;                        /* --net                                  */
+
+    /* --q9-info: maschinenlesbare Auskunft fuer q9emu (Q9SDK DEVTOOLS), vor dem Launcher und
+       ohne Terminal: Zeile "q9-info 1", danach je Konfiguration "config <ARCH>/<NAME> <Text>". */
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--q9-info") == 0) {
+            printf("q9-info 1\nconfig 68K/CB030 CB030 board (68030), board configurations *.q9\n");
+            return 0;
+        }
+    }
 
     for (int i = 1; i < argc; i++) {
         /* --rom ist die aktuelle Schreibweise; --cb030 bleibt als stilles Alias
