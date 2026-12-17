@@ -9,7 +9,7 @@ Q9.
 
 - `Q9-Flux-68k/` — 68000-/OS-9-Emulator und Board-Modell
 - `Q9-Flux-x86/` — Arbeiten am x86-/OS9000-Emulator
-- [Q9-Flux-PI400](Q9-Flux-PI400/) — Raspberry-Pi-400-Entwicklung mit QEMUs Pi-4B-Maschine
+- [Q9-Flux-PI400](Q9-Flux-PI400/) — Raspberry-Pi-400-Entwicklung mit QEMUs Pi-4B-Maschine; Q9 läuft auf dem Pi-400-Modell mit SD-Karte, Bildschirm und Tastatur (`flux-pi400 --q9`)
 - `Q9-Flux-Devices/` — gemeinsame Geräteprojekte wie Q9-Frame
 
 Die architekturabhängige Implementierung bleibt im jeweiligen
