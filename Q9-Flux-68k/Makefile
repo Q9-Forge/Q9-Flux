@@ -1,5 +1,5 @@
 #═════════════════════════════════════════════════════════════════════════════════════════════════
-# File:   Makefile                                                                        Ver. 4.52
+# File:   Makefile                                                                        Ver. 4.53
 # Owner:  AF
 # Desc.:  Q9-Flux Build-System (68030-Emulator fuer echtes OS-9/68k, seit 6.5/6.8 mit RISC-V32-
 #         Bring-up-Vorbereitung).
@@ -71,6 +71,7 @@
 # 26-11-29│ 4.51 │ VS1053b spielt FLAC: Q9-Flux-Devices/vs1053/src/flacdec.c ueberall neben     │ Ada
 #         │      │ vs1053.c                                                                     │
 # 26-12-06│ 4.52 │ test-fpu (in "test"): FMOVEM-Hosttest test/22_test_fpu_fmovem.c        │ cla
+# 26-12-18│ 4.53 │ Linux: -lm (Musashi/FPU brauchen libm; macOS linkt sie von selbst)      │ AF
 #═════════╧══════╧═════════════════════════════════════════════════════════════════════════╧══════
 
 CC      = gcc
@@ -111,6 +112,8 @@ ifeq ($(PLATFORM),windows)
 else
     # compat_clock.c: clock_gettime-Ersatz fuer macOS < 10.12 (sonst leer, s. Datei)
     HOST_HAL_SRC = src/hal/posix/hal_posix.c src/hal/posix/compat_clock.c
+    # Linux: libm extra (cos/sin of the FPU emulation); macOS takes it from libSystem
+    HOST_EXTRA_LIBS = -lm
 endif
 
 # 5.1: eingebettete Musashi-68000-Emulation (third_party/musashi, Entscheidung E12). Musashi hat

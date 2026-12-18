@@ -1,5 +1,5 @@
 //════════════════════════════════════════════════════════════════════════════════════════════════
-// File:   slirp_net.c                                                                     Ver. 1.05
+// File:   slirp_net.c                                                                     Ver. 1.06
 // Owner:  AF
 // Desc.:  5.14: Implementierung, s. slirp_net.h fuer Design/Architektur-Begruendung. libslirp
 //         braucht fuer den Betrieb: (1) einen monotonen Nanosekunden-Takt (clock_get_ns) --
@@ -42,10 +42,23 @@
 //         │      │ WSAPOLLFD.events durchgereicht -- voellig andere Bit-Belegung als Windows'       │
 //         │      │ POLLRDNORM/POLLWRNORM, WSAPoll lehnte die ungueltige Kombination komplett ab.    │
 //         │      │ Fix: Uebersetzung SLIRP_POLL_* <-> WSAPOLLFD-Bits unter _WIN32, POSIX unveraendert │
+// 26-12-18│ 1.06 │ Linux: auch libslirp vor 4.9 (Debian 13: 4.8): int-fd-Callbacks,            │ AF
+//         │      │ slirp_pollfds_fill, Config-Version bis SLIRP_CONFIG_VERSION_MAX              │
 //═════════╧══════╧═════════════════════════════════════════════════════════════════════════╧══════
 #include "slirp_net.h"
 #include "../../kernel/q9_sockcompat.h"
 #include <slirp/libslirp.h>
+
+/* libslirp 4.9 changed the socket callbacks (slirp_os_socket, register_poll_socket,
+   slirp_pollfds_fill_socket). Older versions (Debian 13 ships 4.8) take an int fd and the
+   *_poll_fd / slirp_pollfds_fill names, and know fewer config versions. */
+#if SLIRP_CHECK_VERSION(4, 9, 0)
+typedef slirp_os_socket q9_slirp_socket_t;
+#define Q9_SLIRP_CONFIG_VERSION 6
+#else
+typedef int q9_slirp_socket_t;
+#define Q9_SLIRP_CONFIG_VERSION SLIRP_CONFIG_VERSION_MAX
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -157,8 +170,8 @@ static void q_slirp_run_timers(void)
 
 static void q_slirp_notify(void *opaque) { (void)opaque; }
 static void q_slirp_init_completed(Slirp *slirp, void *opaque) { (void)slirp; (void)opaque; }
-static void q_slirp_register_poll_socket(slirp_os_socket s, void *opaque) { (void)s; (void)opaque; }
-static void q_slirp_unregister_poll_socket(slirp_os_socket s, void *opaque) { (void)s; (void)opaque; }
+static void q_slirp_register_poll_socket(q9_slirp_socket_t s, void *opaque) { (void)s; (void)opaque; }
+static void q_slirp_unregister_poll_socket(q9_slirp_socket_t s, void *opaque) { (void)s; (void)opaque; }
 
 //────────────────────────────────────────────────────────────────────────────────────────────────
 // Function: q_slirp_send_packet / q_slirp_guest_error
@@ -198,7 +211,7 @@ static void q_slirp_guest_error(const char *msg, void *opaque)
 //           WSAGetLastError meist WSAEINVAL). Fix: unter Windows explizit uebersetzen, POSIX bleibt
 //           unveraendert (Passthrough weiterhin korrekt).
 //────────────────────────────────────────────────────────────────────────────────────────────────
-static int q_slirp_add_poll(slirp_os_socket fd, int events, void *opaque)
+static int q_slirp_add_poll(q9_slirp_socket_t fd, int events, void *opaque)
 {
     (void)opaque;
     if (g_pollfd_count >= Q9_SLIRP_MAX_POLLFDS) {
@@ -265,7 +278,7 @@ int q9_slirp_start(const q9_slirp_config_t *config,
     }
 
     memset(&cfg, 0, sizeof(cfg));
-    cfg.version     = 6;                                /* SLIRP_CONFIG_VERSION_MAX (s. Ursache des
+    cfg.version     = Q9_SLIRP_CONFIG_VERSION;          /* 6 ab libslirp 4.9 (s. Ursache des
                                                             hostfwd-Absturzes unten bei cb.register_*) */
     cfg.restricted  = 0;                                /* Gast darf ins echte Internet (kein Sandbox-Modus) */
     cfg.in_enabled  = true;
@@ -308,8 +321,13 @@ int q9_slirp_start(const q9_slirp_config_t *config,
     g_cb.timer_mod    = q_slirp_timer_mod;
     g_cb.notify                  = q_slirp_notify;
     g_cb.init_completed          = q_slirp_init_completed;
+#if SLIRP_CHECK_VERSION(4, 9, 0)
     g_cb.register_poll_socket    = q_slirp_register_poll_socket;
     g_cb.unregister_poll_socket  = q_slirp_unregister_poll_socket;
+#else
+    g_cb.register_poll_fd        = q_slirp_register_poll_socket;
+    g_cb.unregister_poll_fd      = q_slirp_unregister_poll_socket;
+#endif
     /* Alle vier oben sind reine No-Ops (wir pollen Slirps Sockets aktiv jede Runde selbst per
        slirp_pollfds_fill_socket/_poll, s. q9_slirp_poll) -- NULL zu lassen fuehrte aber zu einem
        Absturz (Sprung zu Adresse 0 innerhalb libslirp-0.dll, per gdb isoliert).
@@ -384,7 +402,11 @@ void q9_slirp_poll(void)
 
     timeout_ms     = 0;                                 /* wir wollen NIE blockieren -- Poll-Aufruf */
     g_pollfd_count = 0;                                  /* unten mit timeout_ms=0 ist nur Zustands- */
+#if SLIRP_CHECK_VERSION(4, 9, 0)
     slirp_pollfds_fill_socket(g_slirp, &timeout_ms, q_slirp_add_poll, NULL);
+#else
+    slirp_pollfds_fill(g_slirp, &timeout_ms, q_slirp_add_poll, NULL);
+#endif
                                                           /* abfrage, kein echtes Warten             */
     /* BEKANNTER BUG (2026-08-07, s. Q9_VENDOR.md): slirp_pollfds_poll() stuerzt in der vendorten
        Windows-Kombination zuverlaessig ab, wenn g_pollfd_count==0 ist (kein von Slirp angefordertes

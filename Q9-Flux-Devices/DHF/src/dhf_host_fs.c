@@ -1,5 +1,16 @@
 /* dhf_host_fs.c - Host Filesystem implementation with path confinement
  */
+/* glibc hides realpath, strdup, lstat and futimes under -std=c11 unless asked for them
+   (macOS shows them anyway). */
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
+/* Paths are cut to DHF_PATH_MAX on purpose (the Q9 side has no longer ones); GCC on Linux
+   warns about every such cut, and QEMU builds with -Werror. */
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wformat-truncation"
+#pragma GCC diagnostic ignored "-Wstringop-truncation"
+#endif
 
 #include "../include/dhf_host_fs.h"
 #include "../include/dhf_proto.h"
@@ -13,6 +24,7 @@
 #include <time.h>
 #include <sys/time.h>
 #include <sys/statvfs.h>
+#include <arpa/inet.h>
 
 /* OS-9-Attributbyte (FD_ATT-Bitlage: Bit0-2 Besitzer r/w/e, Bit3-5 oeffentlich r/w/e)
    -> Unix-Rechte. Einzige Stelle fuer diese Abbildung (Create, MakDir, SS_Attr);
@@ -370,7 +382,8 @@ int dhf_host_fs_init(dhf_host_fs_t *fs, const char *basepath) {
             strncpy(fs->basepath, basepath, sizeof(fs->basepath) - 1);
         }
     } else {
-        getcwd(fs->basepath, sizeof(fs->basepath) - 1);
+        if (getcwd(fs->basepath, sizeof(fs->basepath) - 1) == NULL)
+            strcpy(fs->basepath, ".");
     }
     fs->cwd[0] = '\0'; /* root inside basepath */
     return 0;
