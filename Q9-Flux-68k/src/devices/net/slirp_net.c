@@ -42,9 +42,13 @@
 //         │      │ WSAPOLLFD.events durchgereicht -- voellig andere Bit-Belegung als Windows'       │
 //         │      │ POLLRDNORM/POLLWRNORM, WSAPoll lehnte die ungueltige Kombination komplett ab.    │
 //         │      │ Fix: Uebersetzung SLIRP_POLL_* <-> WSAPOLLFD-Bits unter _WIN32, POSIX unveraendert │
-// 26-12-18│ 1.06 │ Linux: auch libslirp vor 4.9 (Debian 13: 4.8): int-fd-Callbacks,            │ AF
+// 26-12-18│ 1.06 │ Linux: auch libslirp vor 4.9 (Debian 13: 4.8, Debian 12: 4.7): int-fd-Callbacks, │ AF
 //         │      │ slirp_pollfds_fill, Config-Version bis SLIRP_CONFIG_VERSION_MAX              │
 //═════════╧══════╧═════════════════════════════════════════════════════════════════════════╧══════
+/* glibc hides clock_gettime/CLOCK_MONOTONIC under -std=c11 unless asked for them */
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
 #include "slirp_net.h"
 #include "../../kernel/q9_sockcompat.h"
 #include <slirp/libslirp.h>
@@ -52,6 +56,9 @@
 /* libslirp 4.9 changed the socket callbacks (slirp_os_socket, register_poll_socket,
    slirp_pollfds_fill_socket). Older versions (Debian 13 ships 4.8) take an int fd and the
    *_poll_fd / slirp_pollfds_fill names, and know fewer config versions. */
+#if !SLIRP_CHECK_VERSION(4, 8, 0)
+typedef ssize_t slirp_ssize_t;                      /* 4.7 (Debian 12): plain ssize_t */
+#endif
 #if SLIRP_CHECK_VERSION(4, 9, 0)
 typedef slirp_os_socket q9_slirp_socket_t;
 #define Q9_SLIRP_CONFIG_VERSION 6
