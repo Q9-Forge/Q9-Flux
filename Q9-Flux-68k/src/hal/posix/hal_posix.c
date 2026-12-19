@@ -1,5 +1,5 @@
 //════════════════════════════════════════════════════════════════════════════════════════════════
-// File:   hal_posix.c                                                                     Ver. 1.30
+// File:   hal_posix.c                                                                     Ver. 1.31
 // Owner:  AF
 // Desc.:  HAL-Implementierung für den POSIX-Host-Build (macOS/Linux, clang/gcc, termios).
 //         Enthält auch den Host: main() treibt den Kernel-Step-Loop.
@@ -21,8 +21,13 @@
 //         │      │ Configurator kommt wenn man den emulator ohne parameter aufruft"): main()    │
 //         │      │ ruft ohne Config-Datei/--rom jetzt q9_launcher_run() auf statt nur einer      │
 //         │      │ Usage-Meldung -- die ORIGINALE Vision aus Q9FLUX_EDITOR_de.md Abschnitt 1      │
+// 26-12-18│ 1.31 │ Linux: _DEFAULT_SOURCE, sonst versteckt glibc usleep unter -std=c11      │ AF
 //═════════╧══════╧════════════════════════════════════════════════════════════════════════╧══════
 
+/* glibc hides usleep (and other BSD/POSIX calls) under -std=c11 unless asked for them */
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
