@@ -149,12 +149,14 @@ def boot_test(qemu, sd, kernel, timeout):
                 monitor.command(f'screendump {screen}')
                 return text_lines(screen) if screen.exists() else 0
 
-            # Q9 Operating System / ARM64 / +4 / q9sh ready / prompt
-            end, before = time.time() + timeout, 0
-            while time.time() < end and before < 5:
+            # The start screen ends with the q9sh prompt. Its length depends on
+            # the Q9-OS version (banner and startup), so wait until at least a
+            # banner line and the prompt are there and the screen stays still.
+            end, before, last = time.time() + timeout, 0, -1
+            while time.time() < end and not (before >= 2 and before == last):
                 time.sleep(2)
-                before = lines_now()
-            good = before >= 5
+                last, before = before, lines_now()
+            good = before >= 2 and before == last
             print(('ok    ' if good else 'FAIL  ') + f'boot to the q9sh prompt ({before} lines)')
             failures += not good
             if good:
