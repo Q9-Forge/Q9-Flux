@@ -63,6 +63,34 @@ SYSTEM_PROMPT_AGENT = (
     "- Der Nutzer bestaetigt deine Gate-Aufrufe direkt im Terminal ([y/N/a])."
 )
 
+# Native 64-bit systems (Pi 400, PC): UTF-8 terminals, q9sh and qcc
+SYSTEM_PROMPT_CHAT_NATIVE = (
+    "Du bist die KI-Konsole auf einem Rechner mit Q9-OS (64 Bit, zum Beispiel "
+    "ein Raspberry Pi 400). Antworte auf Deutsch, praezise, hilfsbereit und "
+    "kompakt fuer ein 80-Spalten-Terminal (keine Markdown-Tabellen, sparsame "
+    "Formatierung, klare Absaetze)."
+)
+
+SYSTEM_PROMPT_AGENT_NATIVE = (
+    "Du bist die KI-Konsole auf einem Rechner mit Q9-OS (64 Bit, zum Beispiel "
+    "ein Raspberry Pi 400). Antworte auf Deutsch, kompakt fuer ein "
+    "80-Spalten-Terminal.\n"
+    "Du hast direkten Zugriff auf den Q9-Rechner ueber das lokale Gate-Tool "
+    f"`python3 {GATE_TOOL}` (nur dieses Tool benutzen!):\n"
+    f"  - Q9-Befehl ausfuehren: python3 {GATE_TOOL} exec \"<befehl>\"\n"
+    f"  - Datei vom Q9 lesen:   python3 {GATE_TOOL} read \"<pfad>\"\n"
+    f"  - Datei auf Q9 schreiben: python3 {GATE_TOOL} write \"<pfad>\" <<'EOF'\n"
+    "                            <inhalt>\n"
+    "                            EOF\n"
+    "Hinweise zu Q9-OS:\n"
+    "- Q9-OS ist kein Unix. Die Karte liegt unter /dd, Befehle in /dd/CMDS.\n"
+    "- `help` listet Befehle, `man <befehl>` zeigt eine Handbuchseite.\n"
+    "- Die Shell q9sh trennt Befehle mit `;`, leitet mit `>` (Ausgabe), `>>` "
+    "(Fehler) und `>>>` (beides) um; `>-datei` ueberschreibt, `>+datei` haengt an.\n"
+    "- Textdateien trennen Zeilen mit CR. Der C-Compiler heisst `qcc`.\n"
+    "- Der Nutzer bestaetigt deine Gate-Aufrufe direkt im Terminal ([y/N/a])."
+)
+
 UMLAUT_MAP = str.maketrans({
     "ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss",
     "Ä": "Ae", "Ö": "Oe", "Ü": "Ue",
@@ -71,6 +99,20 @@ UMLAUT_MAP = str.maketrans({
     "•": "*", "·": "*", "×": "x", "→": "->", "←": "<-", "↔": "<->",
     "€": "EUR", "°": " deg", "²": "^2", "³": "^3", "µ": "u",
 })
+
+
+def decode_guest(data: bytes) -> str:
+    """Text from Q9: UTF-8 from native systems, single bytes from OS-9/68k."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin1")
+
+
+def sanitize_utf8(text: str) -> str:
+    """Remove control characters, which would end the message or move the cursor."""
+    return "".join(ch for ch in text
+                   if ch in "\n\t" or (ord(ch) >= 32 and not 0x7F <= ord(ch) <= 0x9F))
 
 
 def sanitize_ascii(text: str) -> str:
@@ -91,10 +133,12 @@ def sanitize_ascii(text: str) -> str:
 class StreamWrapper:
     """Incremental 78-column word-wrapper streaming directly to a TCP socket."""
 
-    def __init__(self, sock: socket.socket, lock: threading.Lock, width: int = 78):
+    def __init__(self, sock: socket.socket, lock: threading.Lock, width: int = 78,
+                 utf8: bool = False):
         self.sock = sock
         self.lock = lock
         self.width = width
+        self.utf8 = utf8
         self.col = 0
         self.word = []
 
@@ -103,7 +147,7 @@ class StreamWrapper:
             # OS-9 C nutzt 0x0D (CR) als natives '\n'; SCF ergaenzt auto-LF
             s = s.replace("\n", "\r")
             with self.lock:
-                self.sock.sendall(s.encode("ascii", errors="ignore"))
+                self.sock.sendall(s.encode("utf-8" if self.utf8 else "ascii", errors="ignore"))
 
     def _flush_word(self):
         if not self.word:
@@ -117,7 +161,7 @@ class StreamWrapper:
         self.col += len(w)
 
     def feed(self, chunk: str):
-        clean = sanitize_ascii(chunk)
+        clean = sanitize_utf8(chunk) if self.utf8 else sanitize_ascii(chunk)
         for ch in clean:
             if ch == "\n":
                 self._flush_word()
@@ -159,13 +203,17 @@ class StreamWrapper:
 
 
 class AIBridge:
-    def __init__(self, backend: str = "claude", model: str = "", agent: bool = True):
+    def __init__(self, backend: str = "claude", model: str = "", agent: bool = True,
+                 native: bool = False):
+        self.native = native
+        self.prompt_chat = SYSTEM_PROMPT_CHAT_NATIVE if native else SYSTEM_PROMPT_CHAT
+        self.prompt_agent = SYSTEM_PROMPT_AGENT_NATIVE if native else SYSTEM_PROMPT_AGENT
         self.backend = backend
         self.model = model
         self.agent = agent
         self.claude_session_id = None
         self.ollama_model = model if (backend == "ollama" and model) else "gemma4:12b-mlx"
-        self.ollama_history = [{"role": "system", "content": SYSTEM_PROMPT_CHAT}]
+        self.ollama_history = [{"role": "system", "content": self.prompt_chat}]
 
         self.sock_lock = threading.Lock()
         self.active_sock = None
@@ -173,7 +221,7 @@ class AIBridge:
 
     def reset_session(self):
         self.claude_session_id = None
-        self.ollama_history = [{"role": "system", "content": SYSTEM_PROMPT_CHAT}]
+        self.ollama_history = [{"role": "system", "content": self.prompt_chat}]
 
     def model_choices(self) -> list:
         """Auswahlliste fuer /model ohne Argument (nummeriert, ohne Cursortasten)."""
@@ -215,12 +263,15 @@ class AIBridge:
         if op_u not in ("EXEC", "READ", "WRITE"):
             return {"ok": False, "output": f"Unbekannte Gate-Operation: {op}"}
 
-        header = f"{op_u} {sanitize_ascii(arg)}\r".encode("ascii", errors="ignore")
+        if self.native:
+            header = f"{op_u} {sanitize_utf8(arg)}\r".encode("utf-8", errors="ignore")
+        else:
+            header = f"{op_u} {sanitize_ascii(arg)}\r".encode("ascii", errors="ignore")
         payload = bytearray(ENQ)
         payload.extend(header)
         if op_u == "WRITE":
             clean_body = body.replace("\r\n", "\n").replace("\n", "\r")
-            payload.extend(clean_body.encode("latin1", errors="replace"))
+            payload.extend(clean_body.encode("utf-8" if self.native else "latin1", errors="replace"))
         payload.extend(EOT)
 
         print(f"[AI-Gate -> Q9] {op_u} {arg}", flush=True)
@@ -247,7 +298,7 @@ class AIBridge:
             return {"ok": False, "output": "Leere Antwort vom Q9-Gate."}
 
         status_byte = resp[0]
-        text = resp[1:].decode("latin1", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        text = decode_guest(bytes(resp[1:])).replace("\r\n", "\n").replace("\r", "\n")
         ok = (status_byte == ACK)
         print(f"[AI-Gate <- Q9] {'ACK' if ok else 'NAK'} ({len(text)} bytes)", flush=True)
         return {"ok": ok, "output": text}
@@ -257,7 +308,7 @@ class AIBridge:
         cmd = parts[0].lower()
         arg = parts[1].strip() if len(parts) > 1 else ""
 
-        wrap = StreamWrapper(sock, self.sock_lock)
+        wrap = StreamWrapper(sock, self.sock_lock, utf8=self.native)
         if cmd == "/hello":
             wrap.feed(f"[Q9-AI Bridge verbunden | {self.status_line()}]\n")
             wrap.finish()
@@ -364,7 +415,7 @@ class AIBridge:
             cmd.extend(["--session-id", self.claude_session_id])
             cmd.extend([
                 "--system-prompt",
-                SYSTEM_PROMPT_AGENT if self.agent else SYSTEM_PROMPT_CHAT,
+                self.prompt_agent if self.agent else self.prompt_chat,
             ])
         else:
             cmd.extend(["--resume", self.claude_session_id])
@@ -450,7 +501,7 @@ class AIBridge:
             wrap.feed(f"[Ollama Fehler: {exc}]\n")
 
     def stream_gemini(self, prompt: str, wrap: StreamWrapper):
-        cmd = ["gemini", "-p", f"{SYSTEM_PROMPT_CHAT}\n\nFrage: {prompt}"]
+        cmd = ["gemini", "-p", f"{self.prompt_chat}\n\nFrage: {prompt}"]
         if self.model:
             cmd.extend(["-m", self.model])
         try:
@@ -476,7 +527,7 @@ class AIBridge:
         print(f"[Q9 -> {self.backend}] {line}", flush=True)
         self.active_sock = sock
         self.in_turn = True
-        wrap = StreamWrapper(sock, self.sock_lock)
+        wrap = StreamWrapper(sock, self.sock_lock, utf8=self.native)
         try:
             if self.backend == "claude":
                 self.stream_claude(line, wrap)
@@ -526,8 +577,9 @@ def start_rpc_server(bridge: AIBridge, rpc_port: int):
     t.start()
 
 
-def run_bridge(host: str, port: int, rpc_port: int, backend: str, model: str, agent: bool):
-    bridge = AIBridge(backend=backend, model=model, agent=agent)
+def run_bridge(host: str, port: int, rpc_port: int, backend: str, model: str, agent: bool,
+               native: bool = False):
+    bridge = AIBridge(backend=backend, model=model, agent=agent, native=native)
     start_rpc_server(bridge, rpc_port)
     print(f"[Q9-AI Bridge] Startet ({bridge.status_line()}), Ziel {host}:{port}", flush=True)
 
@@ -547,7 +599,7 @@ def run_bridge(host: str, port: int, rpc_port: int, backend: str, model: str, ag
                 for b in data:
                     if b in (10, 13):
                         if buf:
-                            line = buf.decode("latin1", errors="replace")
+                            line = decode_guest(bytes(buf))
                             buf.clear()
                             bridge.process_line(line, sock)
                     elif b >= 32 or b == 9:
@@ -575,8 +627,11 @@ def main():
                         choices=["claude", "ollama", "gemini"])
     parser.add_argument("--model", default=os.environ.get("Q9_AI_MODEL", ""))
     parser.add_argument("--no-agent", action="store_true", help="Start with Agent-Gate disabled")
+    parser.add_argument("--native", action="store_true",
+                        help="Q9 is a 64-bit system such as the Pi 400: UTF-8 and matching instructions")
     args = parser.parse_args()
-    run_bridge(args.host, args.port, args.rpc_port, args.backend, args.model, not args.no_agent)
+    run_bridge(args.host, args.port, args.rpc_port, args.backend, args.model, not args.no_agent,
+               args.native)
 
 
 if __name__ == "__main__":
